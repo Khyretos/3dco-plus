@@ -66,4 +66,36 @@ selectEffectiveTextures(bool useCustomTextures,
                         const std::vector<Texture> *globalTextures,
                         size_t maxTextures);
 
+// Texture "type" values, matching the Type combo in
+// settings_window.cpp's drawTextureEditor() and the shader's own
+// textures[i].type checks (shaders.cpp). Only the one this file's
+// helpers need by name is listed here.
+constexpr int TEXTURE_TYPE_ALPHA_MASK = 7;
+constexpr int TEXTURE_TYPE_COUNT = 8;
+
+// Texture::alphaMaskMode values - see that field's own comment in
+// model.h.
+constexpr int ALPHA_MASK_BRIGHTNESS = 0;
+constexpr int ALPHA_MASK_INVERTED = 1;
+constexpr int ALPHA_MASK_ALPHA_CHANNEL = 2;
+constexpr int ALPHA_MASK_MODE_COUNT = 3;
+
+// Reads every saved setting of one texture entry (a per-part
+// "textures" item or a "global_textures" item of info.json) into t,
+// using the same defaults for missing keys that a freshly added
+// texture starts with. Path and the GL id are left to the caller
+// (resolving the path and loading the image need the filesystem and a
+// GL context). Out-of-range type/alphaMaskMode values (a model saved
+// by a newer version) fall back to Diffuse / brightness instead of
+// reaching the shader as an unknown value.
+void readTextureFields(Texture &t, const nlohmann::json &j);
+
+// True when a mesh needs the blended pass of drawModel(): its material
+// alpha is below 1, or one of the textures it actually draws with is an
+// Alpha Mask. Such meshes are drawn after every opaque one, farthest
+// first, without writing depth - so a see-through part (a fake shadow
+// plane, a floating logo) never hides what is behind it.
+bool meshIsTranslucent(float materialAlpha,
+                       const std::vector<const Texture *> &effectiveTextures);
+
 #endif // MODEL_PERSISTENCE_H

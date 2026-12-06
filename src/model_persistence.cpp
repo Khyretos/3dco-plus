@@ -72,3 +72,37 @@ selectEffectiveTextures(bool useCustomTextures,
     effectiveTextures.resize(maxTextures);
   return effectiveTextures;
 }
+
+void readTextureFields(Texture &t, const json &j) {
+  t.name = j.value("name", "");
+  t.type = j.value("type", 0);
+  if (t.type < 0 || t.type >= TEXTURE_TYPE_COUNT)
+    t.type = 0;
+  t.wrapX = j.value("wrapX", 0);
+  t.wrapY = j.value("wrapY", 0);
+  t.offsetX = j.value("offsetX", 0.0f);
+  t.offsetY = j.value("offsetY", 0.0f);
+  t.scaleX = j.value("scaleX", 1.0f);
+  t.scaleY = j.value("scaleY", 1.0f);
+  t.rotation = j.value("rotation", 0.0f);
+  t.flipX = j.value("flipX", false);
+  t.flipY = j.value("flipY", false);
+  t.alphaMaskMode = j.value("alphaMaskMode", ALPHA_MASK_BRIGHTNESS);
+  if (t.alphaMaskMode < 0 || t.alphaMaskMode >= ALPHA_MASK_MODE_COUNT)
+    t.alphaMaskMode = ALPHA_MASK_BRIGHTNESS;
+  if (j.contains("border") && j["border"].is_array() &&
+      j["border"].size() >= 4) {
+    for (int bi = 0; bi < 4; ++bi)
+      t.border[bi] = j["border"][bi].get<float>();
+  }
+}
+
+bool meshIsTranslucent(float materialAlpha,
+                       const std::vector<const Texture *> &effectiveTextures) {
+  if (materialAlpha < 1.0f)
+    return true;
+  for (const Texture *t : effectiveTextures)
+    if (t && t->type == TEXTURE_TYPE_ALPHA_MASK)
+      return true;
+  return false;
+}

@@ -225,6 +225,7 @@ void writeJson(Model &m, const std::string &path) {
       json << "          \"rotation\": " << t.rotation << ",\n";
       json << "          \"flipX\": " << (t.flipX ? "true" : "false") << ",\n";
       json << "          \"flipY\": " << (t.flipY ? "true" : "false") << ",\n";
+      json << "          \"alphaMaskMode\": " << t.alphaMaskMode << ",\n";
       json << "          \"border\": [" << t.border[0] << ", " << t.border[1]
            << ", " << t.border[2] << ", " << t.border[3] << "]\n";
       json << "        }" << (ti < mesh.textures.size() - 1 ? "," : "") << "\n";
@@ -256,6 +257,7 @@ void writeJson(Model &m, const std::string &path) {
     json << "      \"rotation\": " << t.rotation << ",\n";
     json << "      \"flipX\": " << (t.flipX ? "true" : "false") << ",\n";
     json << "      \"flipY\": " << (t.flipY ? "true" : "false") << ",\n";
+    json << "      \"alphaMaskMode\": " << t.alphaMaskMode << ",\n";
     json << "      \"border\": [" << t.border[0] << ", " << t.border[1] << ", "
          << t.border[2] << ", " << t.border[3] << "]\n";
     json << "    }" << (ti < m.globalTextures.size() - 1 ? "," : "") << "\n";
@@ -601,22 +603,7 @@ void readInfoJson(Model &m, const std::string &path) {
         }
         Texture t;
         t.path = tex_path;
-        t.name = tex_json.value("name", "");
-        t.type = tex_json.value("type", 0);
-        t.wrapX = tex_json.value("wrapX", 0);
-        t.wrapY = tex_json.value("wrapY", 0);
-        t.offsetX = tex_json.value("offsetX", 0.0f);
-        t.offsetY = tex_json.value("offsetY", 0.0f);
-        t.scaleX = tex_json.value("scaleX", 1.0f);
-        t.scaleY = tex_json.value("scaleY", 1.0f);
-        t.rotation = tex_json.value("rotation", 0.0f);
-        t.flipX = tex_json.value("flipX", false);
-        t.flipY = tex_json.value("flipY", false);
-        if (tex_json.contains("border") && tex_json["border"].is_array() &&
-            tex_json["border"].size() >= 4) {
-          for (int bi = 0; bi < 4; ++bi)
-            t.border[bi] = tex_json["border"][bi].get<float>();
-        }
+        readTextureFields(t, tex_json);
         loadTexture(t.id, t.path);
         mesh.textures.push_back(t);
       }
@@ -693,22 +680,7 @@ void readInfoJson(Model &m, const std::string &path) {
     }
     Texture t;
     t.path = tex_path;
-    t.name = gt.value("name", "");
-    t.type = gt.value("type", 0);
-    t.wrapX = gt.value("wrapX", 0);
-    t.wrapY = gt.value("wrapY", 0);
-    t.offsetX = gt.value("offsetX", 0.0f);
-    t.offsetY = gt.value("offsetY", 0.0f);
-    t.scaleX = gt.value("scaleX", 1.0f);
-    t.scaleY = gt.value("scaleY", 1.0f);
-    t.rotation = gt.value("rotation", 0.0f);
-    t.flipX = gt.value("flipX", false);
-    t.flipY = gt.value("flipY", false);
-    if (gt.contains("border") && gt["border"].is_array() &&
-        gt["border"].size() >= 4) {
-      for (int bi = 0; bi < 4; ++bi)
-        t.border[bi] = gt["border"][bi].get<float>();
-    }
+    readTextureFields(t, gt);
     loadTexture(t.id, t.path);
     m.globalTextures.push_back(t);
   };
@@ -1143,24 +1115,19 @@ void loadTexture(GLuint &id, std::string path) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  // Always decoded to RGBA (stb converts for us): a grayscale image -
+  // the usual format for an Alpha Mask or a baked shadow - used to be
+  // uploaded as GL_RED, so the shader saw (gray, 0, 0) and a gray+alpha
+  // PNG (2 channels) was rejected outright. Expanding to RGBA gives
+  // gray as (g, g, g, 255), gray+alpha as (g, g, g, a), RGB with
+  // alpha 255 - correct for every texture type - and also sidesteps
+  // GL_UNPACK_ALIGNMENT row padding for 3-channel odd-width images.
   int width, height, nrChannels;
   unsigned char *data =
-      stbi_load(path.c_str(), &width, &height, &nrChannels, 0);
-
-  GLenum format;
-  if (nrChannels == 1)
-    format = GL_RED;
-  else if (nrChannels == 3)
-    format = GL_RGB;
-  else if (nrChannels == 4)
-    format = GL_RGBA;
-  else {
-    spdlog::error("Unknown channel count {} for texture {}", nrChannels, path);
-    return;
-  }
+      stbi_load(path.c_str(), &width, &height, &nrChannels, STBI_rgb_alpha);
 
   if (data) {
-    glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, data);
     glGenerateMipmap(GL_TEXTURE_2D);
   } else {
@@ -1184,7 +1151,7 @@ void loadTexture(GLuint &id, std::string path) {
 // specific context/program.
 struct TextureUniformNames {
   std::string id, type, offsetX, offsetY, scaleX, scaleY, rotation, flipX,
-      flipY;
+      flipY, maskMode;
 };
 
 // REVERTED to a plain, always-call wrapper - a prior version of this
@@ -1236,6 +1203,7 @@ const TextureUniformNames &getTextureUniformNames(int slot) {
     names.rotation = base + ".rotation";
     names.flipX = base + ".flipX";
     names.flipY = base + ".flipY";
+    names.maskMode = base + ".maskMode";
   }
   return names;
 }
@@ -1435,6 +1403,7 @@ void drawMesh(const Mesh &mesh, const glm::mat4 &modelMatrix, GLuint shader,
     shaderUniformFloat(program, names.rotation.c_str(), tex.rotation);
     shaderUniformFloat(program, names.flipX.c_str(), tex.flipX ? 1.0f : 0.0f);
     shaderUniformFloat(program, names.flipY.c_str(), tex.flipY ? 1.0f : 0.0f);
+    shaderUniformInt(program, names.maskMode.c_str(), tex.alphaMaskMode);
     bindTextureIfNeeded((int)i, tex.id);
   }
 
@@ -1810,8 +1779,17 @@ void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
   }
 
   // ---- Draw ----
+  // Two passes, the standard way real-time engines draw see-through
+  // surfaces (e.g. Godot's and Unity's default transparent materials):
+  // every opaque mesh first, writing depth as usual; then every
+  // translucent one (material alpha below 1, or an Alpha Mask texture -
+  // see meshIsTranslucent(), model_persistence.h), farthest from the
+  // camera first, with depth writes off. Without this, a fake-shadow
+  // plane or floating logo that happens to come earlier in the mesh
+  // list would write depth over its own invisible pixels and cut a
+  // hole through every mesh drawn after it behind it.
   const glm::vec3 selectionColor(0.0f, 1.0f, 0.0f);
-  for (int i = 0; i < num_meshes; ++i) {
+  auto drawOne = [&](int i) {
     Mesh &mesh = m.meshes[i];
 
     // ---- Determine effective highlight color and blend mode ----
@@ -1851,6 +1829,35 @@ void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
     drawMesh(mesh, finalMatrices[i], shader, highlightCol, baseColorOverride,
              view, projection, cameraPos, globalShaderName, &m.globalTextures,
              &m, effectiveBlendMode);
+    };
+
+  std::vector<std::pair<float, int>> translucent;
+  for (int i = 0; i < num_meshes; ++i) {
+    const Mesh &mesh = m.meshes[i];
+    const Material &mat = mesh.use_custom_material ? mesh.material
+                                                   : m.globalMaterial;
+    std::vector<const Texture *> tex = selectEffectiveTextures(
+        mesh.use_custom_textures, mesh.textures, &m.globalTextures, 16);
+    if (meshIsTranslucent(mat.alpha, tex)) {
+      glm::vec3 localCenter =
+          mesh.hasBBox ? (mesh.bboxMin + mesh.bboxMax) * 0.5f : glm::vec3(0);
+      glm::vec3 worldCenter =
+          glm::vec3(finalMatrices[i] * glm::vec4(localCenter, 1.0f));
+      translucent.push_back({glm::length(worldCenter - cameraPos), i});
+    } else {
+      drawOne(i);
+    }
+  }
+  if (!translucent.empty()) {
+    std::stable_sort(translucent.begin(), translucent.end(),
+                     [](const std::pair<float, int> &a,
+                        const std::pair<float, int> &b) {
+                       return a.first > b.first;
+                     });
+    glDepthMask(GL_FALSE);
+    for (const auto &entry : translucent)
+      drawOne(entry.second);
+    glDepthMask(GL_TRUE);
   }
 }
 
