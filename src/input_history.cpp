@@ -1329,6 +1329,11 @@ void ensureInputHistoryWindowCreated(controller_window &w) {
   glfwWindowHint(GLFW_FLOATING, w.input_history_always_on_top);
   glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
   glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
+  // Explicitly no multisampling: the hint is sticky, and a controller
+  // window sets it to 4 before this. ImGui anti-aliases on its own, and
+  // on X11 a multisampled window is never given a transparent visual
+  // (see msaa_offscreen's doc comment in controller_window.h).
+  glfwWindowHint(GLFW_SAMPLES, 0);
   glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
 
 #if defined(IMGUI_IMPL_OPENGL_ES2)

@@ -2373,12 +2373,86 @@ static void installControllerWindowCallbacks(controller_window &w) {
       });
 }
 
+// Anti-aliasing sample count for controller windows, whether it comes
+// from the window's own framebuffer or from the X11 offscreen target.
+static constexpr int kControllerMsaaSamples = 4;
+
+static void destroyMsaaTarget(controller_window &w) {
+  if (w.msaa_fbo)
+    glDeleteFramebuffers(1, &w.msaa_fbo);
+  if (w.msaa_color_rb)
+    glDeleteRenderbuffers(1, &w.msaa_color_rb);
+  if (w.msaa_depth_rb)
+    glDeleteRenderbuffers(1, &w.msaa_depth_rb);
+  w.msaa_fbo = w.msaa_color_rb = w.msaa_depth_rb = 0;
+  w.msaa_width = w.msaa_height = 0;
+}
+
+// (Re)creates the X11 offscreen multisampled target (see msaa_offscreen's
+// doc comment in controller_window.h) at the given framebuffer size.
+// Expects this window's context to be current. On failure it turns the
+// offscreen path off for this window, so drawing falls back to the
+// window's own (non-multisampled, but still transparent) framebuffer.
+static bool ensureMsaaTarget(controller_window &w, int width, int height) {
+  if (w.msaa_fbo && w.msaa_width == width && w.msaa_height == height)
+    return true;
+  destroyMsaaTarget(w);
+
+  GLint max_samples = 0;
+  glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
+  int samples = std::min(kControllerMsaaSamples, (int)max_samples);
+  if (samples < 2) {
+    spdlog::info("Controller window '{}': no multisampling available for "
+                 "the offscreen target, drawing without anti-aliasing.",
+                 w.window_title);
+    w.msaa_offscreen = false;
+    return false;
+  }
+
+  glGenRenderbuffers(1, &w.msaa_color_rb);
+  glBindRenderbuffer(GL_RENDERBUFFER, w.msaa_color_rb);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width,
+                                   height);
+  glGenRenderbuffers(1, &w.msaa_depth_rb);
+  glBindRenderbuffer(GL_RENDERBUFFER, w.msaa_depth_rb);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples,
+                                   GL_DEPTH24_STENCIL8, width, height);
+  glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+  glGenFramebuffers(1, &w.msaa_fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, w.msaa_fbo);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                            GL_RENDERBUFFER, w.msaa_color_rb);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                            GL_RENDERBUFFER, w.msaa_depth_rb);
+  GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (status != GL_FRAMEBUFFER_COMPLETE) {
+    spdlog::warn("Controller window '{}': offscreen anti-aliasing target is "
+                 "incomplete (status 0x{:X}), drawing without anti-aliasing.",
+                 w.window_title, (unsigned)status);
+    destroyMsaaTarget(w);
+    w.msaa_offscreen = false;
+    return false;
+  }
+  w.msaa_width = width;
+  w.msaa_height = height;
+  return true;
+}
+
 void createControllerWindow(std::string title, std::string model_path) {
   controller_window w;
   w.gyro_sensitivity = 5.0f;
   w.logger = spdlog::get("3dco+");
 
-  glfwWindowHint(GLFW_SAMPLES, 4);
+  // On X11, a multisampled window can never be transparent (see
+  // msaa_offscreen's doc comment in controller_window.h), so the window
+  // gets no samples there and anti-aliasing is done offscreen instead.
+  bool use_offscreen_msaa = false;
+#if defined(__linux__)
+  use_offscreen_msaa = glfwGetPlatform() == GLFW_PLATFORM_X11;
+#endif
+  glfwWindowHint(GLFW_SAMPLES, use_offscreen_msaa ? 0 : kControllerMsaaSamples);
   glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
   w.glfw_window =
       glfwCreateWindow(defaultWidth, defaultHeight, title.c_str(), NULL, NULL);
@@ -2396,6 +2470,7 @@ void createControllerWindow(std::string title, std::string model_path) {
   // swap interval is per-context state.
   glfwSwapInterval(0);
   w.window_title = title;
+  w.msaa_offscreen = use_offscreen_msaa;
   setWindowClickThrough(w.glfw_window, false); // default: no passthrough
   w.click_through_last_applied = false;
 
@@ -2441,6 +2516,16 @@ void createControllerWindow(std::string title, std::string model_path) {
                    "granted by the driver/display server. \"Transparent "
                    "Background\" will not work as expected on this system.",
                    title);
+#if defined(__linux__)
+      // On X11 the usual cause left after the fix above is that no
+      // compositor was running when this window was created.
+      if (use_offscreen_msaa)
+        spdlog::warn("Controller window '{}': on X11 a transparent window "
+                     "needs a running compositor (for example Xfce: Window "
+                     "Manager Tweaks > Compositor > Enable display "
+                     "compositing). Turn it on, then restart 3dco+.",
+                     title);
+#endif
     }
   }
 
@@ -4592,6 +4677,13 @@ void drawControllerWindows() {
       height = w.framebuffer_height;
       glViewport(0, 0, width, height);
 
+      // X11 only: draw into the offscreen multisampled target, resolved
+      // into the window's own framebuffer before presenting (below).
+      const bool use_msaa_target = w.msaa_offscreen && width > 0 &&
+                                   height > 0 &&
+                                   ensureMsaaTarget(w, width, height);
+      glBindFramebuffer(GL_FRAMEBUFFER, use_msaa_target ? w.msaa_fbo : 0);
+
       update_camera(w, w.shader, width, height);
       update_camera(w, w.light_source_shader, width, height);
       update_camera(w, w.grid_shader, width, height);
@@ -5116,6 +5208,17 @@ void drawControllerWindows() {
           ImGui::SetCurrentContext(previousImgui);
       }
 
+      if (use_msaa_target) {
+        // Resolve the multisampled frame into the window's own
+        // framebuffer (alpha included, so transparency is kept).
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, w.msaa_fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      }
+
 #if defined(_WIN32)
       if (w.transparent_overlay.hwnd) {
         // The companion window is what's actually visible - copy this
@@ -5222,6 +5325,8 @@ static void releaseControllerWindowResources(controller_window &w) {
     if (previousImgui)
       ImGui::SetCurrentContext(previousImgui);
   }
+
+  destroyMsaaTarget(w);
 
   GLuint programs[] = {w.grid_shader, w.shader, w.light_source_shader,
                        w.touch_shader};

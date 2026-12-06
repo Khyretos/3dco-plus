@@ -3635,8 +3635,10 @@ void drawSettingsWindow() {
                 "Your graphics driver / display server did not grant a "
                 "transparent framebuffer for this window, so the "
                 "background will stay solid regardless of this setting. "
-                "This is a driver/display-server limitation, not something "
-                "this app's settings can override. Check the log for "
+                "On Linux with X11 (for example Xfce, MATE or Cinnamon) "
+                "this means desktop compositing was off when the window "
+                "was created: turn compositing on in your desktop's "
+                "settings, then restart 3dco+. Check the log for "
                 "details.");
           }
 #endif
