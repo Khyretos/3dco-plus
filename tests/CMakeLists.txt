@@ -145,3 +145,25 @@ target_compile_options(test_version_utils PRIVATE
 target_compile_features(test_version_utils PRIVATE cxx_std_17)
 
 add_test(NAME version_utils COMMAND test_version_utils)
+
+# test_mesh_hierarchy links mesh_hierarchy.cpp (wouldCreateCycle(),
+# sanitizeParentIndices()): model.h only, no GL/assimp/spdlog. Same
+# include needs as test_model_persistence.
+add_executable(test_mesh_hierarchy
+    test_mesh_hierarchy.cpp
+    ${CMAKE_SOURCE_DIR}/src/mesh_hierarchy.cpp
+)
+target_include_directories(test_mesh_hierarchy PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_mesh_hierarchy PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_mesh_hierarchy PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_mesh_hierarchy PRIVATE cxx_std_17)
+
+add_test(NAME mesh_hierarchy COMMAND test_mesh_hierarchy)

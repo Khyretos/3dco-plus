@@ -2720,13 +2720,15 @@ void anchorTouchpointToTouchpad(controller_window &w, int meshIdx) {
   int touchpadIdxFound = getTouchpadAncestor(w.model, meshIdx);
   if (touchpadIdxFound == -1) {
     for (int i = 0; i < (int)w.model.meshes.size(); ++i) {
-      if (i != meshIdx && w.model.meshes[i].isTouchpad) {
+      if (i != meshIdx && w.model.meshes[i].isTouchpad &&
+          !wouldCreateCycle(w.model, meshIdx, i)) {
         touchpadIdxFound = i;
         break;
       }
     }
   }
-  if (touchpadIdxFound == -1 || touchpadIdxFound == meshIdx)
+  if (touchpadIdxFound == -1 || touchpadIdxFound == meshIdx ||
+      wouldCreateCycle(w.model, meshIdx, touchpadIdxFound))
     return;
   if (mesh.parentIndex != touchpadIdxFound || mesh.position[0] != 0.0f ||
       mesh.position[1] != 0.0f || mesh.position[2] != 0.0f) {
