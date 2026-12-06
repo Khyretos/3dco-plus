@@ -1,4 +1,5 @@
 #include "model.h"
+#include "highlight_blend.h"
 #include "model_persistence.h"
 #include "shader.h"
 #include "stb_image.h"
@@ -225,6 +226,7 @@ void writeJson(Model &m, const std::string &path) {
       json << "          \"rotation\": " << t.rotation << ",\n";
       json << "          \"flipX\": " << (t.flipX ? "true" : "false") << ",\n";
       json << "          \"flipY\": " << (t.flipY ? "true" : "false") << ",\n";
+      json << "          \"alphaMaskMode\": " << t.alphaMaskMode << ",\n";
       json << "          \"border\": [" << t.border[0] << ", " << t.border[1]
            << ", " << t.border[2] << ", " << t.border[3] << "]\n";
       json << "        }" << (ti < mesh.textures.size() - 1 ? "," : "") << "\n";
@@ -256,6 +258,7 @@ void writeJson(Model &m, const std::string &path) {
     json << "      \"rotation\": " << t.rotation << ",\n";
     json << "      \"flipX\": " << (t.flipX ? "true" : "false") << ",\n";
     json << "      \"flipY\": " << (t.flipY ? "true" : "false") << ",\n";
+    json << "      \"alphaMaskMode\": " << t.alphaMaskMode << ",\n";
     json << "      \"border\": [" << t.border[0] << ", " << t.border[1] << ", "
          << t.border[2] << ", " << t.border[3] << "]\n";
     json << "    }" << (ti < m.globalTextures.size() - 1 ? "," : "") << "\n";
@@ -362,8 +365,11 @@ void readInfoJson(Model &m, const std::string &path) {
     getFloat3(p, "pivot_offset", mesh.pivot_offset);
     getFloat3(p, "rotation", mesh.rotation);
     getFloat3(p, "travel_rotation", mesh.travel_rotation);
-    getFloat3(p, "highlight_color_positive", mesh.highlight_color_positive);
-    getFloat3(p, "highlight_color_negative", mesh.highlight_color_negative);
+    // RGBA (or RGB, alpha 1) - getFloat3 used to drop the alpha here.
+    readHighlightColor(p, "highlight_color_positive",
+                       mesh.highlight_color_positive);
+    readHighlightColor(p, "highlight_color_negative",
+                       mesh.highlight_color_negative);
 
     // Scalar floats
     if (p.contains("trigger_max"))
@@ -377,20 +383,14 @@ void readInfoJson(Model &m, const std::string &path) {
     if (p.contains("axis_deadzone"))
       mesh.axis_deadzone = p["axis_deadzone"].get<float>();
 
-    // custom_highlight_color is a 4-element array, handle separately
-    if (p.contains("custom_highlight_color")) {
-      try {
-        auto arr = p["custom_highlight_color"].get<std::array<float, 4>>();
-        mesh.custom_highlight_color[0] = arr[0];
-        mesh.custom_highlight_color[1] = arr[1];
-        mesh.custom_highlight_color[2] = arr[2];
-        mesh.custom_highlight_color[3] = arr[3];
-      } catch (...) {
-        spdlog::warn(
-            "Invalid custom_highlight_color array in {} – using defaults.",
-            path);
-      }
-    }
+    // custom_highlight_color: [r,g,b,a], or [r,g,b] with alpha 1 (an
+    // RGB array used to be rejected outright, GitHub #11).
+    if (p.contains("custom_highlight_color") &&
+        !readHighlightColor(p, "custom_highlight_color",
+                            mesh.custom_highlight_color))
+      spdlog::warn(
+          "Invalid custom_highlight_color array in {} – using defaults.",
+          path);
 
     // Integers / booleans
     if (p.contains("parent"))
@@ -431,9 +431,8 @@ void readInfoJson(Model &m, const std::string &path) {
     // fix, using the same pattern.
     if (p.contains("use_custom_highlight"))
       mesh.use_custom_highlight = p["use_custom_highlight"].get<bool>();
-    if (p.contains("custom_highlight_blend_mode"))
-      mesh.custom_highlight_blend_mode =
-          p["custom_highlight_blend_mode"].get<int>();
+    mesh.custom_highlight_blend_mode =
+        readHighlightBlendMode(p, "custom_highlight_blend_mode");
     mesh.name = p.value("name", filename);
     mesh.shader_name = p.value("shader_name", "");
 
@@ -601,22 +600,7 @@ void readInfoJson(Model &m, const std::string &path) {
         }
         Texture t;
         t.path = tex_path;
-        t.name = tex_json.value("name", "");
-        t.type = tex_json.value("type", 0);
-        t.wrapX = tex_json.value("wrapX", 0);
-        t.wrapY = tex_json.value("wrapY", 0);
-        t.offsetX = tex_json.value("offsetX", 0.0f);
-        t.offsetY = tex_json.value("offsetY", 0.0f);
-        t.scaleX = tex_json.value("scaleX", 1.0f);
-        t.scaleY = tex_json.value("scaleY", 1.0f);
-        t.rotation = tex_json.value("rotation", 0.0f);
-        t.flipX = tex_json.value("flipX", false);
-        t.flipY = tex_json.value("flipY", false);
-        if (tex_json.contains("border") && tex_json["border"].is_array() &&
-            tex_json["border"].size() >= 4) {
-          for (int bi = 0; bi < 4; ++bi)
-            t.border[bi] = tex_json["border"][bi].get<float>();
-        }
+        readTextureFields(t, tex_json);
         loadTexture(t.id, t.path);
         mesh.textures.push_back(t);
       }
@@ -693,22 +677,7 @@ void readInfoJson(Model &m, const std::string &path) {
     }
     Texture t;
     t.path = tex_path;
-    t.name = gt.value("name", "");
-    t.type = gt.value("type", 0);
-    t.wrapX = gt.value("wrapX", 0);
-    t.wrapY = gt.value("wrapY", 0);
-    t.offsetX = gt.value("offsetX", 0.0f);
-    t.offsetY = gt.value("offsetY", 0.0f);
-    t.scaleX = gt.value("scaleX", 1.0f);
-    t.scaleY = gt.value("scaleY", 1.0f);
-    t.rotation = gt.value("rotation", 0.0f);
-    t.flipX = gt.value("flipX", false);
-    t.flipY = gt.value("flipY", false);
-    if (gt.contains("border") && gt["border"].is_array() &&
-        gt["border"].size() >= 4) {
-      for (int bi = 0; bi < 4; ++bi)
-        t.border[bi] = gt["border"][bi].get<float>();
-    }
+    readTextureFields(t, gt);
     loadTexture(t.id, t.path);
     m.globalTextures.push_back(t);
   };
@@ -726,38 +695,11 @@ void readInfoJson(Model &m, const std::string &path) {
     loadOneGlobalTexture(data["global_texture"]);
   }
 
-  // ---- Sanitize parentIndex (unchanged, but needed) ----
-  for (size_t i = 0; i < m.meshes.size(); ++i) {
-    int p = m.meshes[i].parentIndex;
-    if (p == -1)
-      continue;
-    if (p < 0 || p >= (int)m.meshes.size() || p == (int)i) {
-      spdlog::warn(
-          "Mesh '{}' had an invalid parent index {} in {}; clearing it.",
-          m.meshes[i].name, p, path);
-      m.meshes[i].parentIndex = -1;
-      continue;
-    }
-  }
-  // Cycle detection
-  for (size_t i = 0; i < m.meshes.size(); ++i) {
-    std::vector<bool> visited(m.meshes.size(), false);
-    int current = (int)i;
-    visited[current] = true;
-    int next = m.meshes[current].parentIndex;
-    while (next != -1) {
-      if (next < 0 || next >= (int)m.meshes.size() || visited[next]) {
-        spdlog::warn(
-            "Mesh '{}' had a cyclic parent chain in {}; clearing its parent.",
-            m.meshes[i].name, path);
-        m.meshes[i].parentIndex = -1;
-        break;
-      }
-      visited[next] = true;
-      current = next;
-      next = m.meshes[current].parentIndex;
-    }
-  }
+  // ---- Sanitize parentIndex: bad indices and loops ----
+  for (const auto &name : sanitizeParentIndices(m))
+    spdlog::warn("Mesh '{}' had an invalid or looping parent in {}; "
+                 "clearing it.",
+                 name, path);
 }
 
 // ------------------------------------------------------------------
@@ -1170,24 +1112,19 @@ void loadTexture(GLuint &id, std::string path) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  // Always decoded to RGBA (stb converts for us): a grayscale image -
+  // the usual format for an Alpha Mask or a baked shadow - used to be
+  // uploaded as GL_RED, so the shader saw (gray, 0, 0) and a gray+alpha
+  // PNG (2 channels) was rejected outright. Expanding to RGBA gives
+  // gray as (g, g, g, 255), gray+alpha as (g, g, g, a), RGB with
+  // alpha 255 - correct for every texture type - and also sidesteps
+  // GL_UNPACK_ALIGNMENT row padding for 3-channel odd-width images.
   int width, height, nrChannels;
   unsigned char *data =
-      stbi_load(path.c_str(), &width, &height, &nrChannels, 0);
-
-  GLenum format;
-  if (nrChannels == 1)
-    format = GL_RED;
-  else if (nrChannels == 3)
-    format = GL_RGB;
-  else if (nrChannels == 4)
-    format = GL_RGBA;
-  else {
-    spdlog::error("Unknown channel count {} for texture {}", nrChannels, path);
-    return;
-  }
+      stbi_load(path.c_str(), &width, &height, &nrChannels, STBI_rgb_alpha);
 
   if (data) {
-    glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, data);
     glGenerateMipmap(GL_TEXTURE_2D);
   } else {
@@ -1211,7 +1148,7 @@ void loadTexture(GLuint &id, std::string path) {
 // specific context/program.
 struct TextureUniformNames {
   std::string id, type, offsetX, offsetY, scaleX, scaleY, rotation, flipX,
-      flipY;
+      flipY, maskMode;
 };
 
 // REVERTED to a plain, always-call wrapper - a prior version of this
@@ -1263,6 +1200,7 @@ const TextureUniformNames &getTextureUniformNames(int slot) {
     names.rotation = base + ".rotation";
     names.flipX = base + ".flipX";
     names.flipY = base + ".flipY";
+    names.maskMode = base + ".maskMode";
   }
   return names;
 }
@@ -1462,6 +1400,7 @@ void drawMesh(const Mesh &mesh, const glm::mat4 &modelMatrix, GLuint shader,
     shaderUniformFloat(program, names.rotation.c_str(), tex.rotation);
     shaderUniformFloat(program, names.flipX.c_str(), tex.flipX ? 1.0f : 0.0f);
     shaderUniformFloat(program, names.flipY.c_str(), tex.flipY ? 1.0f : 0.0f);
+    shaderUniformInt(program, names.maskMode.c_str(), tex.alphaMaskMode);
     bindTextureIfNeeded((int)i, tex.id);
   }
 
@@ -1759,31 +1698,49 @@ glm::mat4 computeMeshTransform(const Model &m, int meshIndex,
   return model;
 }
 
-glm::mat4 getMeshFinalMatrix(const Model &m, int idx, const glm::mat4 &parent) {
-  if (idx < 0 || idx >= (int)m.meshes.size()) {
+// Walks up the parent chain with a step limit. A parent loop (from an
+// older save, an import, or an edit that slipped past
+// wouldCreateCycle()) used to recurse forever here and crash the app
+// with a stack overflow; now the walk stops after meshes.size() steps
+// and the mesh is drawn as if the loop wasn't there.
+static glm::mat4 meshMatrixChain(const Model &m, int idx,
+                                 const glm::mat4 &root) {
+  const int count = (int)m.meshes.size();
+  if (idx < 0 || idx >= count) {
     spdlog::warn("getMeshFinalMatrix: invalid idx {}", idx);
     return glm::mat4(1.0f);
   }
-  const Mesh &mesh = m.meshes[idx];
-  int parentIdx = mesh.parentIndex;
-  if (parentIdx != -1) {
-    // Additional bounds check for parent
-    if (parentIdx < 0 || parentIdx >= (int)m.meshes.size()) {
-      spdlog::warn("Mesh '{}' has out‑of‑range parent index {} – clearing it.",
-                   mesh.name, parentIdx);
-      // Fix the mesh data (we can't modify const m, but we can log and treat as
-      // -1)
-      parentIdx = -1;
+  // Collect the chain child -> ... -> top ancestor.
+  std::vector<int> chain;
+  int current = idx;
+  while (current != -1) {
+    if (current < 0 || current >= count) {
+      spdlog::warn("Mesh '{}' has an out-of-range parent index {}; "
+                   "ignoring it.",
+                   m.meshes[chain.back()].name, current);
+      break;
     }
-    if (parentIdx != -1) {
-      glm::mat4 parentMat = getMeshFinalMatrix(m, parentIdx, parent);
-      return computeMeshTransform(m, idx, parentMat);
-    } else {
-      return computeMeshTransform(m, idx, parent);
+    if ((int)chain.size() >= count) {
+      static bool warned = false;
+      if (!warned) {
+        warned = true;
+        spdlog::warn("Mesh '{}' is in a parent loop; ignoring the loop.",
+                     m.meshes[idx].name);
+      }
+      break;
     }
-  } else {
-    return computeMeshTransform(m, idx, parent);
+    chain.push_back(current);
+    current = m.meshes[current].parentIndex;
   }
+  // Apply transforms from the top ancestor down to idx.
+  glm::mat4 mat = root;
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    mat = computeMeshTransform(m, *it, mat);
+  return mat;
+}
+
+glm::mat4 getMeshFinalMatrix(const Model &m, int idx, const glm::mat4 &parent) {
+  return meshMatrixChain(m, idx, parent);
 }
 
 void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
@@ -1819,8 +1776,17 @@ void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
   }
 
   // ---- Draw ----
+  // Two passes, the standard way real-time engines draw see-through
+  // surfaces (e.g. Godot's and Unity's default transparent materials):
+  // every opaque mesh first, writing depth as usual; then every
+  // translucent one (material alpha below 1, or an Alpha Mask texture -
+  // see meshIsTranslucent(), model_persistence.h), farthest from the
+  // camera first, with depth writes off. Without this, a fake-shadow
+  // plane or floating logo that happens to come earlier in the mesh
+  // list would write depth over its own invisible pixels and cut a
+  // hole through every mesh drawn after it behind it.
   const glm::vec3 selectionColor(0.0f, 1.0f, 0.0f);
-  for (int i = 0; i < num_meshes; ++i) {
+  auto drawOne = [&](int i) {
     Mesh &mesh = m.meshes[i];
 
     // ---- Determine effective highlight color and blend mode ----
@@ -1860,6 +1826,35 @@ void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
     drawMesh(mesh, finalMatrices[i], shader, highlightCol, baseColorOverride,
              view, projection, cameraPos, globalShaderName, &m.globalTextures,
              &m, effectiveBlendMode);
+    };
+
+  std::vector<std::pair<float, int>> translucent;
+  for (int i = 0; i < num_meshes; ++i) {
+    const Mesh &mesh = m.meshes[i];
+    const Material &mat = mesh.use_custom_material ? mesh.material
+                                                   : m.globalMaterial;
+    std::vector<const Texture *> tex = selectEffectiveTextures(
+        mesh.use_custom_textures, mesh.textures, &m.globalTextures, 16);
+    if (meshIsTranslucent(mat.alpha, tex)) {
+      glm::vec3 localCenter =
+          mesh.hasBBox ? (mesh.bboxMin + mesh.bboxMax) * 0.5f : glm::vec3(0);
+      glm::vec3 worldCenter =
+          glm::vec3(finalMatrices[i] * glm::vec4(localCenter, 1.0f));
+      translucent.push_back({glm::length(worldCenter - cameraPos), i});
+    } else {
+      drawOne(i);
+    }
+  }
+  if (!translucent.empty()) {
+    std::stable_sort(translucent.begin(), translucent.end(),
+                     [](const std::pair<float, int> &a,
+                        const std::pair<float, int> &b) {
+                       return a.first > b.first;
+                     });
+    glDepthMask(GL_FALSE);
+    for (const auto &entry : translucent)
+      drawOne(entry.second);
+    glDepthMask(GL_TRUE);
   }
 }
 
@@ -2040,14 +2035,9 @@ bool isAnalogTravelMesh(const Mesh &mesh) {
 glm::mat4 getModelMatrixWithoutGyro(const Model &m, int meshIdx) {
   if (meshIdx < 0 || meshIdx >= (int)m.meshes.size())
     return glm::mat4(1.0f);
-  const Mesh &mesh = m.meshes[meshIdx];
-  if (mesh.parentIndex != -1) {
-    glm::mat4 parentMat = getModelMatrixWithoutGyro(m, mesh.parentIndex);
-    return computeMeshTransform(m, meshIdx, parentMat);
-  } else {
-    // Root: use identity instead of m.motion_matrix
-    return computeMeshTransform(m, meshIdx, glm::mat4(1.0f));
-  }
+  // Root uses identity instead of m.motion_matrix. Same loop-safe walk
+  // as getMeshFinalMatrix().
+  return meshMatrixChain(m, meshIdx, glm::mat4(1.0f));
 }
 
 // Compute the world position of a mesh, ignoring gyro
@@ -2056,17 +2046,4 @@ glm::vec3 getModelWorldPositionWithoutGyro(const Model &m, int meshIdx) {
   return glm::vec3(worldMat[3]);
 }
 
-bool wouldCreateCycle(const Model &m, int childIdx, int parentIdx) {
-  if (childIdx < 0 || childIdx >= (int)m.meshes.size())
-    return false;
-  if (parentIdx < 0)
-    return false; // no parent, so no cycle
-  int current = childIdx;
-  while (current != -1) {
-    if (current == parentIdx)
-      return true;
-    const Mesh &mesh = m.meshes[current];
-    current = mesh.parentIndex;
-  }
-  return false;
-}
+// wouldCreateCycle() lives in mesh_hierarchy.cpp.

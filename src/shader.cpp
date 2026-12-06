@@ -1,6 +1,8 @@
 #include "shader.h"
 #include "settings.h"     // for config_base_path
 #include "shaders_data.h" // will be generated
+#include "shader_upgrade.h"
+#include "highlight_blend.h"
 #include "stb_image.h"
 // glad.h (via shader.h, included above) must come before this -
 // GLFW's own header checks whether a GL loader already defined the
@@ -256,8 +258,20 @@ void unpackEmbeddedShaders() {
     std::string shaderDir = config_base_path + "/shaders/" + name;
     std::string fragPath = shaderDir + "/fragment.glsl";
 
-    // Only create if the fragment file doesn't already exist
-    if (!std::filesystem::exists(fragPath)) {
+    // Only create if the fragment file doesn't already exist - or
+    // replace it if it is an untouched copy of an older built-in
+    // version (see shader_upgrade.h), so shader fixes reach existing
+    // installs without overwriting a user's own edits.
+    bool replaceOld = false;
+    if (std::filesystem::exists(fragPath)) {
+      std::ifstream in(fragPath, std::ios::binary);
+      std::string onDisk((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+      replaceOld = isUnmodifiedOldBuiltinShader(onDisk, fragSrc);
+      if (replaceOld)
+        spdlog::info("Updating built-in shader '{}' at {}", name, fragPath);
+    }
+    if (replaceOld || !std::filesystem::exists(fragPath)) {
       ensureDirectory(shaderDir);
       std::ofstream out(fragPath);
       if (out) {
@@ -288,7 +302,7 @@ std::string adaptShaderToy(const std::string &source) {
   // If the shader already has a main() (e.g., compiled ShaderToy),
   // just prepend the version header
   if (src.find("void main(") != std::string::npos) {
-    return "#version 330 core\n" + src;
+    return "#version 330 core\n" + injectHighlightBlendGlsl(src);
   }
 
   // Standard ShaderToy: wrap mainImage
@@ -308,16 +322,23 @@ std::string adaptShaderToy(const std::string &source) {
     wrapped += "uniform sampler2D iChannel1;\n";
     wrapped += "uniform sampler2D iChannel2;\n";
     wrapped += "uniform sampler2D iChannel3;\n";
-    // Put the source FIRST so mainImage is defined
+    // Highlight (button presses) for ShaderToy shaders too - they
+    // never showed one at all. Same math as the built-in effect
+    // shaders: alpha scales the strength (GitHub #11).
+    wrapped += "uniform vec4  highlight_color;\n";
+    wrapped += "uniform float highlight_value;\n";
+    wrapped += HIGHLIGHT_BLEND_GLSL; // Highlight Blend Mode too (#7)
     wrapped += src;
     wrapped += "\nvoid main() {\n";
     wrapped += "    mainImage(fragColor, gl_FragCoord.xy);\n";
+    wrapped += "    fragColor.rgb = blendHighlight(fragColor.rgb, highlight_color.rgb,\n";
+    wrapped += "        clamp(highlight_value, 0.0, 1.0) * highlight_color.a);\n";
     wrapped += "}\n";
     return wrapped;
   }
 
   // Otherwise, it's a regular custom shader – just prepend version
-  return "#version 330 core\n" + src;
+  return "#version 330 core\n" + injectHighlightBlendGlsl(src);
 }
 
 // Get fragment source for a shader name (first from user folder, then embedded)

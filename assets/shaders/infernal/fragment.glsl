@@ -98,7 +98,7 @@ void main()
     float haze = 1.0 - (level * 0.5 + ridged * 0.5);
     finalColor *= mix(1.0, 0.7, haze * 0.4);
 
-    finalColor = mix(finalColor, highlight_color.rgb, highlight_value);
+    finalColor = blendHighlight(finalColor, highlight_color.rgb, highlight_value * highlight_color.a);
 
     FragColor = vec4(finalColor, material.alpha);
 }
