@@ -13,6 +13,8 @@
 #include "model_persistence.h"
 
 #include <nlohmann/json.hpp>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -156,4 +158,89 @@ TEST_CASE("applyTemplateParts keeps the keys it is told to keep") {
   CHECK(p["name"] == "my ring");
   CHECK(p["stick_max"].get<float>() == doctest::Approx(0.1f));
   CHECK(p["position"][1].get<float>() == doctest::Approx(0.2f));
+}
+
+// Nothing above is DualSense-only. Run the same "re-made in Blender,
+// then Copy setup from" round trip against every bundled model: a file
+// whose objects carry the bundled part names (in reverse order, all at
+// the origin, no inputs) must get every part's setup back, sticks
+// included.
+TEST_CASE("Copy setup works for every bundled model") {
+  namespace fs = std::filesystem;
+  int models = 0;
+  for (const auto &dir : fs::directory_iterator(BUNDLED_MODELS_DIR)) {
+    fs::path info = dir.path() / "info.json";
+    if (!fs::exists(info))
+      continue;
+    std::ifstream in(info);
+    json templ = json::parse(in);
+    const json &parts = templ["parts"];
+    CAPTURE(dir.path().filename().string());
+    ++models;
+
+    json target = {{"parts", json::array()}};
+    std::vector<std::pair<std::string, std::string>> mine;
+    for (size_t i = parts.size(); i-- > 0;) {
+      std::string file = parts[i].value("filename", std::string());
+      std::string name = parts[i].value("name", std::string());
+      target["parts"].push_back({{"filename", file},
+                                 {"name", name},
+                                 {"assigned_part", -1},
+                                 {"position", {0, 0, 0}},
+                                 {"parent", -1},
+                                 {"input_binding", ""},
+                                 {"stick_max", 0.0},
+                                 {"textures", json::array()}});
+      mine.push_back({file, name});
+    }
+    auto match = matchTemplateParts(mine, templ);
+    int matched = 0;
+    for (int m : match)
+      matched += m >= 0;
+    CHECK(matched == (int)parts.size());
+
+    CHECK(applyTemplateParts(target, templ) == (int)parts.size());
+    for (size_t k = 0; k < parts.size(); ++k) {
+      const json &want = parts[parts.size() - 1 - k];
+      const json &got = target["parts"][k];
+      CAPTURE(want.value("name", std::string()));
+      CHECK(got.value("input_binding", std::string()) ==
+            want.value("input_binding", std::string()));
+      CHECK(got.value("stick_max", 0.0) ==
+            doctest::Approx(want.value("stick_max", 0.0)));
+      CHECK(got["position"] == want["position"]);
+      // Parents point at the same part, now under its new index.
+      int wp = want.value("parent", -1);
+      int gp = got.value("parent", -1);
+      if (wp < 0)
+        CHECK(gp < 0);
+      else
+        CHECK(gp == (int)(parts.size() - 1 - wp));
+    }
+  }
+  CHECK(models >= 10);
+}
+
+TEST_CASE("exact names win over loose ones (keyboard keys)") {
+  json t = json::parse(R"({"parts": [
+    {"filename": "__button.obj", "name": "__button"},
+    {"filename": "~_button.obj", "name": "~_button"}]})");
+  std::vector<std::pair<std::string, std::string>> mine = {
+      {"~_button.obj", "~_button"}, {"__button.obj", "__button"}};
+  CHECK(matchTemplateParts(mine, t) == std::vector<int>{1, 0});
+  CHECK(pickMeshForPart({"__button", "~_button"}, "~_button.obj", "~_button") == 1);
+}
+
+TEST_CASE("parts exported in place are spotted and moved back") {
+  // Template stick at the origin, moved to (-0.32, 0.2, 0) by position.
+  Vec3 templ{0, 0, 0}, offset{-0.32, 0.2, 0};
+  CHECK_FALSE(isAlreadyPlaced(Vec3{0.01, 0, 0}, templ, offset)); // at origin
+  CHECK(isAlreadyPlaced(Vec3{-0.31, 0.2, 0}, templ, offset));    // in place
+  CHECK_FALSE(isAlreadyPlaced(Vec3{5, 5, 5}, templ, Vec3{0, 0, 0}));
+  std::string obj = "o s\nv -0.32 0.2 0\nv -0.30 0.25 0.1\nvt 0.5 0.5\nf 1 2 1\n";
+  Vec3 c;
+  REQUIRE(objCenter(shiftObjVertices(obj, offset), c));
+  CHECK(c[0] == doctest::Approx(0.01));
+  CHECK(c[1] == doctest::Approx(0.025));
+  CHECK(shiftObjVertices(obj, offset).find("vt 0.5 0.5") != std::string::npos);
 }

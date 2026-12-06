@@ -8005,6 +8005,73 @@ void buildMeshFromImported(Mesh &mesh, const ImportedMesh &imported) {
   glBindVertexArray(0);
 }
 
+// After "Copy setup from": a part that was already in place in the
+// imported file would be moved a second time by the template's
+// position. Move such parts' geometry back to the origin, the way the
+// bundled models store them, so position, pivot and stick tilt line up.
+// Works for any template model; parts at the origin are left alone.
+static void unplaceTemplateParts(const nlohmann::json &target,
+                                 const nlohmann::json &templ,
+                                 const std::filesystem::path &modelDir,
+                                 const std::filesystem::path &templDir) {
+  namespace fs = std::filesystem;
+  using mesh_import::Vec3;
+  if (!target.contains("parts") || !templ.contains("parts"))
+    return;
+  const auto &parts = target["parts"];
+  const auto &tparts = templ["parts"];
+  std::vector<std::pair<std::string, std::string>> names;
+  for (const auto &p : parts)
+    names.push_back({p.value("filename", std::string()),
+                     p.value("name", std::string())});
+  std::vector<int> match = matchTemplateParts(names, templ);
+
+  auto readFile = [](const fs::path &f, std::string &text) {
+    std::ifstream in(f, std::ios::binary);
+    if (!in)
+      return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    text = ss.str();
+    return true;
+  };
+  // Where a part is moved to: its position plus its parents' (at rest).
+  auto worldOffset = [&](int i) {
+    Vec3 o{0, 0, 0};
+    for (int guard = 0; i >= 0 && i < (int)parts.size() && guard < 64;
+         ++guard) {
+      const auto &pos = parts[i].value("position", nlohmann::json::array());
+      for (int k = 0; k < 3 && k < (int)pos.size(); ++k)
+        o[k] += pos[k].get<double>();
+      i = parts[i].value("parent", -1);
+    }
+    return o;
+  };
+
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (match[i] < 0)
+      continue;
+    fs::path mineFile = modelDir / parts[i].value("filename", std::string());
+    fs::path templFile =
+        templDir / tparts[match[i]].value("filename", std::string());
+    std::string mineText, templText;
+    if (!readFile(mineFile, mineText) || !readFile(templFile, templText))
+      continue;
+    Vec3 mineC, templC;
+    if (!mesh_import::objCenter(mineText, mineC) ||
+        !mesh_import::objCenter(templText, templC))
+      continue;
+    Vec3 offset = worldOffset((int)i);
+    if (!mesh_import::isAlreadyPlaced(mineC, templC, offset))
+      continue;
+    std::ofstream out(mineFile, std::ios::binary | std::ios::trunc);
+    out << mesh_import::shiftObjVertices(mineText, offset);
+    spdlog::info("'{}' was already in place; moved it to the origin so the "
+                 "copied position applies once.",
+                 parts[i].value("name", std::string()));
+  }
+}
+
 void SaveImportedModel(controller_window &w) {
   std::string model_name = w.import_preview.save_name;
   if (model_name.empty()) {
@@ -8151,6 +8218,9 @@ void SaveImportedModel(controller_window &w) {
           target, templ,
           {"assigned_part", "input_binding", "parent", "stick_max",
            "trigger_max", "touch_width", "touch_height", "name"});
+      unplaceTemplateParts(target, templ, fs::path(new_model_path),
+                           fs::path(get_models_root()) /
+                               w.import_preview.template_model);
       std::ofstream out(new_model_path + "/info.json");
       out << target.dump(2);
       spdlog::info("Copied setup from '{}' onto {} parts.",
@@ -8267,6 +8337,37 @@ bool replacePartMeshFromFile(Model &model, int meshIndex,
     for (auto &t : part.texcoords)
       t.y = 1.0f - t.y;
     writeOBJ(temp.string(), part);
+  }
+
+  // Bundled parts that move (sticks, triggers, ...) sit at the origin
+  // and are put in place by their position. If the new object was
+  // exported where it sits on the controller instead, it would be moved
+  // twice: bring it back to the origin. Same check for every model.
+  if (target.hasBBox) {
+    mesh_import::Vec3 offset{0, 0, 0};
+    for (int i = meshIndex, guard = 0;
+         i >= 0 && i < (int)model.meshes.size() && guard < 64; ++guard) {
+      for (int k = 0; k < 3; ++k)
+        offset[k] += model.meshes[i].position[k];
+      i = model.meshes[i].parentIndex;
+    }
+    glm::vec3 oc = (target.bboxMin + target.bboxMax) * 0.5f;
+    mesh_import::Vec3 oldC{oc.x, oc.y, oc.z}, newC;
+    std::string text;
+    {
+      std::ifstream in(temp, std::ios::binary);
+      std::ostringstream ss;
+      ss << in.rdbuf();
+      text = ss.str();
+    }
+    if (mesh_import::objCenter(text, newC) &&
+        mesh_import::isAlreadyPlaced(newC, oldC, offset)) {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      out << mesh_import::shiftObjVertices(text, offset);
+      spdlog::info("'{}' was exported in place; moved it to the origin so "
+                   "its position applies once.",
+                   target.name);
+    }
   }
 
   Mesh fresh;

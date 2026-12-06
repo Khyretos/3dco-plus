@@ -82,26 +82,29 @@ matchTemplateParts(const std::vector<std::pair<std::string, std::string>> &parts
     return result;
   const json &tparts = templateInfo["parts"];
   std::vector<bool> used(tparts.size(), false);
-  // Two passes: an exact file-name match first, then the display name,
-  // so "left_ring.obj" pairs with left_ring.obj even if another part
-  // happens to be displayed as "left ring".
-  for (int pass = 0; pass < 2; ++pass) {
+  // Four passes, strictest first, so a part never steals another
+  // part's exact match: exact file name, exact display name (both case-
+  // insensitive), then the same two with spaces/underscores/punctuation
+  // ignored. Keyboards need the exact passes ("~_button" vs "__button").
+  for (int pass = 0; pass < 4; ++pass) {
+    const bool loose = pass >= 2;
+    const bool byName = pass % 2 == 1;
+    auto key = [loose](const std::string &s) {
+      return loose ? mesh_import::normalizeName(s) : mesh_import::exactKey(s);
+    };
     for (size_t i = 0; i < parts.size(); ++i) {
       if (result[i] >= 0)
         continue;
       for (size_t t = 0; t < tparts.size(); ++t) {
         if (used[t] || !tparts[t].is_object())
           continue;
-        std::string tf = tparts[t].value("filename", "");
-        std::string tn = tparts[t].value("name", "");
+        std::string want = key(tparts[t].value(byName ? "name" : "filename", ""));
+        if (want.empty())
+          continue;
         bool hit = false;
-        for (const std::string *mine : {&parts[i].first, &parts[i].second}) {
-          std::string n = mesh_import::normalizeName(*mine);
-          if (n.empty())
-            continue;
-          if (n == mesh_import::normalizeName(pass == 0 ? tf : tn))
+        for (const std::string *mine : {&parts[i].first, &parts[i].second})
+          if (key(*mine) == want)
             hit = true;
-        }
         if (hit) {
           result[i] = (int)t;
           used[t] = true;

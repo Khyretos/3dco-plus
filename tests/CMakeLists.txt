@@ -158,7 +158,8 @@ target_include_directories(test_mesh_import_utils PRIVATE
     ${SDL3_INCLUDE_DIRS}
     ${NLOHMANN_JSON_INCLUDE_DIRS}
 )
-target_compile_definitions(test_mesh_import_utils PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_definitions(test_mesh_import_utils PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    BUNDLED_MODELS_DIR="${CMAKE_SOURCE_DIR}/assets/models")
 target_compile_options(test_mesh_import_utils PRIVATE
     "-iquote${CMAKE_SOURCE_DIR}/src"
     "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"

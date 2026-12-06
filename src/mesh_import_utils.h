@@ -7,7 +7,11 @@
 // standard-library-only so tests/test_mesh_import_utils.cpp can test
 // them without GL, assimp or ImGui.
 
+#include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
+#include <sstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -39,6 +43,18 @@ inline std::string normalizeName(const std::string &in) {
   return out;
 }
 
+// Lowercase with a trailing ".obj" dropped, punctuation kept. Used for
+// a stricter first pass: keyboards have parts like "~_button" and
+// "__button" that normalizeName() would both turn into "button".
+inline std::string exactKey(const std::string &in) {
+  std::string s = in;
+  for (auto &c : s)
+    c = (char)std::tolower((unsigned char)c);
+  if (s.size() > 4 && s.compare(s.size() - 4, 4, ".obj") == 0)
+    s.resize(s.size() - 4);
+  return s;
+}
+
 // True when `name` refers to the same part as a mesh with this file
 // name or display name.
 inline bool namesMatch(const std::string &name, const std::string &partFilename,
@@ -61,6 +77,12 @@ inline int pickMeshForPart(const std::vector<std::string> &names,
     return -1;
   if (names.size() == 1)
     return 0;
+  // Exact (case-insensitive) names first, then the looser match.
+  for (size_t i = 0; i < names.size(); ++i) {
+    std::string k = exactKey(names[i]);
+    if (!k.empty() && (k == exactKey(partFilename) || k == exactKey(partName)))
+      return (int)i;
+  }
   for (size_t i = 0; i < names.size(); ++i)
     if (namesMatch(names[i], partFilename, partName))
       return (int)i;
@@ -129,6 +151,83 @@ inline float stickMaxForBinding(const std::string &binding,
   if (isStickBinding(binding) && currentStickMax <= 0.0f)
     return kDefaultStickMaxRadians;
   return currentStickMax;
+}
+
+// ---- Placed vs. at-origin parts ---------------------------------------
+// Bundled models keep moving parts (sticks, triggers, bumpers) at the
+// origin and put them in place with info.json "position". A model made
+// from scratch in Blender usually has every part already where it
+// belongs. When "Copy setup from" hands such a part the template's
+// position too, it ends up moved twice. These helpers spot that and
+// move the geometry back to the origin, for any model.
+
+using Vec3 = std::array<double, 3>;
+
+// Centre of the bounding box of the "v" lines in OBJ text. false when
+// there are none.
+inline bool objCenter(const std::string &objText, Vec3 &center) {
+  std::istringstream in(objText);
+  std::string line;
+  bool any = false;
+  Vec3 lo{}, hi{};
+  while (std::getline(in, line)) {
+    if (line.size() < 2 || line[0] != 'v' || line[1] != ' ')
+      continue;
+    std::istringstream ls(line.substr(2));
+    Vec3 v{};
+    if (!(ls >> v[0] >> v[1] >> v[2]))
+      continue;
+    for (int k = 0; k < 3; ++k) {
+      lo[k] = any ? std::min(lo[k], v[k]) : v[k];
+      hi[k] = any ? std::max(hi[k], v[k]) : v[k];
+    }
+    any = true;
+  }
+  for (int k = 0; k < 3; ++k)
+    center[k] = (lo[k] + hi[k]) / 2.0;
+  return any;
+}
+
+inline double distance3(const Vec3 &a, const Vec3 &b) {
+  double d = 0;
+  for (int k = 0; k < 3; ++k)
+    d += (a[k] - b[k]) * (a[k] - b[k]);
+  return std::sqrt(d);
+}
+
+// mine: centre of the imported part. templ: centre of the template's
+// own (at-origin) part. offset: where the template moves that part to
+// (its position plus its parents'). True when the imported part sits
+// at the moved spot rather than at the origin spot, so it is already
+// placed and must be moved back by `offset`.
+inline bool isAlreadyPlaced(const Vec3 &mine, const Vec3 &templ,
+                            const Vec3 &offset) {
+  if (distance3(offset, Vec3{0, 0, 0}) < 1e-6)
+    return false;
+  Vec3 placed{templ[0] + offset[0], templ[1] + offset[1], templ[2] + offset[2]};
+  return distance3(mine, placed) < distance3(mine, templ);
+}
+
+// OBJ text with every "v" line moved by -offset. Other lines untouched.
+inline std::string shiftObjVertices(const std::string &objText,
+                                    const Vec3 &offset) {
+  std::istringstream in(objText);
+  std::ostringstream out;
+  out.precision(9);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.size() >= 2 && line[0] == 'v' && line[1] == ' ') {
+      std::istringstream ls(line.substr(2));
+      Vec3 v{};
+      if (ls >> v[0] >> v[1] >> v[2]) {
+        out << "v " << v[0] - offset[0] << ' ' << v[1] - offset[1] << ' '
+            << v[2] - offset[2] << '\n';
+        continue;
+      }
+    }
+    out << line << '\n';
+  }
+  return out.str();
 }
 
 } // namespace mesh_import
