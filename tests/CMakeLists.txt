@@ -190,3 +190,28 @@ target_compile_options(test_highlight_colour PRIVATE
 target_compile_features(test_highlight_colour PRIVATE cxx_std_17)
 
 add_test(NAME highlight_colour COMMAND test_highlight_colour)
+
+# test_highlight_blend needs highlight_blend.h (header-only),
+# model_persistence.cpp for readHighlightBlendMode() (so the same
+# include dirs as test_model_persistence), and shaders.cpp - plain
+# string constants, no GL calls - so it can check the real fragment
+# shader has a branch for every blend mode.
+add_executable(test_highlight_blend
+    test_highlight_blend.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+    ${CMAKE_SOURCE_DIR}/src/shaders.cpp
+)
+target_include_directories(test_highlight_blend PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_highlight_blend PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_highlight_blend PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_highlight_blend PRIVATE cxx_std_17)
+
+add_test(NAME highlight_blend COMMAND test_highlight_blend)
