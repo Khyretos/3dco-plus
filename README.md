@@ -11,6 +11,16 @@ This is a **fork, not a replacement**. It exists as an homage to the original to
 
 The **`+`** in the name means exactly that: **improvements and extra features** layered on top of the original — more controllers, more rendering features, more input paths, more build tooling — while keeping the same "point it at your input device and it just works" spirit. It's also a personal passion project: a way for me to see what I'm actually capable of building and maintaining with AI as a collaborator rather than a crutch.
 
+## What's new in 1.5.0
+
+- **Glow effect** (optional, off by default): pressed and highlighted parts glow in their highlight colour, Emissive textures glow in their own colours. Settings > Controller > Glow Effect.
+- **More highlight blend modes**: Multiply, Screen, Difference and Exclusion next to Add and Replace, and they work with every shader. Effect shaders now follow this menu (default Add) instead of always acting like Replace.
+- **Alpha Mask texture type** for fake shadows and floating logos. See [Textures & UV Mapping](#textures--uv-mapping).
+- **File dialogs** have an address bar: type or paste a folder or a full file path.
+- **Model import**: object names, placement and FBX scale are kept, sticks default to 20°, and **Copy setup from** copies the setup of an existing model. Per-part Import picks the matching object.
+- **Fixed: transparent background on X11 desktops** (was solid black). A compositor is still needed.
+- Fixed: a crash from a parent loop, highlight transparency in effect and ShaderToy shaders, and per-part custom highlights from `info.json` being switched off.
+
 ## What's new in 1.4.1
 
 - **Fixed: keyboard and mouse input over the network.** A receiver only showed controller and joystick input: key bindings never matched (a key-name case mismatch) and mouse movement was always sent as zero. Keys, mouse movement, mouse buttons (including 6 to 8) and the scroll wheel now all come through. Only the keys and mouse inputs the model is bound to are sent, never everything you type. Update both the sender and the receiver.

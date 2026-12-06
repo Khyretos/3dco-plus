@@ -2,41 +2,53 @@
 
 ## Table of Contents
 
-1. [What's New in 1.4.1](#whats-new-in-141)
-2. [What's New in 1.4.0](#whats-new-in-140)
-3. [What's New in 1.3.3](#whats-new-in-133)
-4. [What's New in 1.3.2](#whats-new-in-132)
-5. [What's New in 1.3.1](#whats-new-in-131)
-6. [What's New in 1.3.0](#whats-new-in-130)
-7. [What's New in 1.2.0](#whats-new-in-120)
-8. [What's New in 1.1.1](#whats-new-in-111)
-9. [What's New in 1.1.0](#whats-new-in-110)
-10. [First Launch](#first-launch)
-11. [Opening a Controller Window](#opening-a-controller-window)
-12. [Mapping Inputs](#mapping-inputs)
-13. [Additional Bindings](#additional-bindings)
-14. [Gyro Support](#gyro-support)
-15. [Touchpads](#touchpads)
-16. [Highlighting & Press Feedback](#highlighting--press-feedback)
-17. [Smooth Travel Animation](#smooth-travel-animation)
-18. [Importing a Custom Model](#importing-a-custom-model)
-19. [Textures & UV Mapping](#textures--uv-mapping)
-20. [Materials](#materials)
-21. [Lighting](#lighting)
-22. [Window & Camera Settings](#window--camera-settings)
-23. [Network Functionality](#network-functionality)
-24. [Shader Effects](#shader-effects)
-25. [Input History](#input-history)
-26. [The Log Window](#the-log-window)
-27. [Taskbar/Tray Icon & Debug Mode](#taskbartray-icon--debug-mode)
-28. [Theme](#theme)
-29. [Updates & Bundled Models](#updates--bundled-models)
-30. [Data Directory & Backups](#data-directory--backups)
-31. [Troubleshooting](#troubleshooting)
+1. [What's New in 1.5.0](#whats-new-in-150)
+2. [What's New in 1.4.1](#whats-new-in-141)
+3. [What's New in 1.4.0](#whats-new-in-140)
+4. [What's New in 1.3.3](#whats-new-in-133)
+5. [What's New in 1.3.2](#whats-new-in-132)
+6. [What's New in 1.3.1](#whats-new-in-131)
+7. [What's New in 1.3.0](#whats-new-in-130)
+8. [What's New in 1.2.0](#whats-new-in-120)
+9. [What's New in 1.1.1](#whats-new-in-111)
+10. [What's New in 1.1.0](#whats-new-in-110)
+11. [First Launch](#first-launch)
+12. [Opening a Controller Window](#opening-a-controller-window)
+13. [Mapping Inputs](#mapping-inputs)
+14. [Additional Bindings](#additional-bindings)
+15. [Gyro Support](#gyro-support)
+16. [Touchpads](#touchpads)
+17. [Highlighting & Press Feedback](#highlighting--press-feedback)
+18. [Smooth Travel Animation](#smooth-travel-animation)
+19. [Importing a Custom Model](#importing-a-custom-model)
+20. [Textures & UV Mapping](#textures--uv-mapping)
+21. [Materials](#materials)
+22. [Lighting](#lighting)
+23. [Window & Camera Settings](#window--camera-settings)
+24. [Network Functionality](#network-functionality)
+25. [Shader Effects](#shader-effects)
+26. [Input History](#input-history)
+27. [The Log Window](#the-log-window)
+28. [Taskbar/Tray Icon & Debug Mode](#taskbartray-icon--debug-mode)
+29. [Theme](#theme)
+30. [Updates & Bundled Models](#updates--bundled-models)
+31. [Data Directory & Backups](#data-directory--backups)
+32. [Troubleshooting](#troubleshooting)
 
 ---
 
 ![Demo](images/demo.webp)
+
+## What's New in 1.5.0
+
+- [Highlighting & Press Feedback](#highlighting--press-feedback) – new **Glow Effect** (Settings > Controller, off by default) and four more Highlight Blend Modes: **Multiply**, **Screen**, **Difference**, **Exclusion**. Effect shaders now follow the blend mode (default Add) instead of always covering the part.
+- [Textures & UV Mapping](#textures--uv-mapping) – new **Alpha Mask** texture type for fake shadows and floating logos. Set its Parent to the moving part (Touch_Point on a mouse) to make it move along.
+- [Importing a Custom Model](#importing-a-custom-model) – object names, placement and FBX scale are kept, sticks default to 20°, **Copy setup from** copies an existing model's setup, and per-part Import picks the matching object.
+- File dialogs: the folder line is now an address bar. Type or paste a folder or full file path and press Enter.
+- Fixed: Transparent Background showed black on X11 desktops. Desktop compositing must still be on.
+- Fixed: a crash from a parent loop, highlight transparency in effect and ShaderToy shaders, and per-part custom highlights from `info.json` being switched off.
+
+---
 
 ## What's New in 1.4.1
 
