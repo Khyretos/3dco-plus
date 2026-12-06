@@ -1057,7 +1057,9 @@ static void drawTextureEditor(Texture *t, controller_window *current_window) {
         "uses the image's own alpha channel (a PNG logo or text with "
         "a transparent background). The visible part takes the "
         "mesh's color, or a Diffuse texture if you add one too - for "
-        "a shadow, set the mesh color to black.");
+        "a shadow, set the mesh color to black. To make a shadow or logo "
+        "move along with a moving part, set its Parent (Mesh List) to "
+        "that part - on the Mouse model that's Touch_Point.");
   }
   enum Wrap { repeat, mirror_repeat, clamp_edge, clamp_border, wrap_count };
   const char *wrap_names[wrap_count] = {"Repeat", "Mirrored Repeat",

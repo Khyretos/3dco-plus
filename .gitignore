@@ -102,3 +102,6 @@ Testing/
 
 # Keep Windows runtime redistributables (moved from repo root)
 !packaging/windows/redist/*.dll
+
+# local git worktrees (one per branch, removed after merge)
+.worktrees/
