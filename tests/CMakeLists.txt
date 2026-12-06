@@ -278,3 +278,26 @@ target_compile_options(test_glow_logic PRIVATE
 target_compile_features(test_glow_logic PRIVATE cxx_std_17)
 
 add_test(NAME glow_logic COMMAND test_glow_logic)
+
+# test_mesh_import_utils covers mesh_import_utils.h (header-only) and
+# the template helpers in model_persistence.cpp - same dependency
+# footprint as test_model_persistence above.
+add_executable(test_mesh_import_utils
+    test_mesh_import_utils.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+)
+target_include_directories(test_mesh_import_utils PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_mesh_import_utils PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    BUNDLED_MODELS_DIR="${CMAKE_SOURCE_DIR}/assets/models")
+target_compile_options(test_mesh_import_utils PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_mesh_import_utils PRIVATE cxx_std_17)
+
+add_test(NAME mesh_import_utils COMMAND test_mesh_import_utils)

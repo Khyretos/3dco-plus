@@ -1,5 +1,6 @@
 #include "highlight_blend.h"
 #include "model_persistence.h"
+#include "mesh_import_utils.h"
 
 using json = nlohmann::json;
 
@@ -72,6 +73,92 @@ selectEffectiveTextures(bool useCustomTextures,
   if (effectiveTextures.size() > maxTextures)
     effectiveTextures.resize(maxTextures);
   return effectiveTextures;
+}
+
+std::vector<int>
+matchTemplateParts(const std::vector<std::pair<std::string, std::string>> &parts,
+                   const json &templateInfo) {
+  std::vector<int> result(parts.size(), -1);
+  if (!templateInfo.contains("parts") || !templateInfo["parts"].is_array())
+    return result;
+  const json &tparts = templateInfo["parts"];
+  std::vector<bool> used(tparts.size(), false);
+  // Four passes, strictest first, so a part never steals another
+  // part's exact match: exact file name, exact display name (both case-
+  // insensitive), then the same two with spaces/underscores/punctuation
+  // ignored. Keyboards need the exact passes ("~_button" vs "__button").
+  for (int pass = 0; pass < 4; ++pass) {
+    const bool loose = pass >= 2;
+    const bool byName = pass % 2 == 1;
+    auto key = [loose](const std::string &s) {
+      return loose ? mesh_import::normalizeName(s) : mesh_import::exactKey(s);
+    };
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (result[i] >= 0)
+        continue;
+      for (size_t t = 0; t < tparts.size(); ++t) {
+        if (used[t] || !tparts[t].is_object())
+          continue;
+        std::string want = key(tparts[t].value(byName ? "name" : "filename", ""));
+        if (want.empty())
+          continue;
+        bool hit = false;
+        for (const std::string *mine : {&parts[i].first, &parts[i].second})
+          if (key(*mine) == want)
+            hit = true;
+        if (hit) {
+          result[i] = (int)t;
+          used[t] = true;
+          break;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+int applyTemplateParts(json &target, const json &templateInfo,
+                       const std::vector<std::string> &keepKeys) {
+  if (!target.contains("parts") || !target["parts"].is_array())
+    return 0;
+  json &tparts = target["parts"];
+  std::vector<std::pair<std::string, std::string>> names;
+  for (auto &p : tparts)
+    names.emplace_back(p.value("filename", ""), p.value("name", ""));
+  std::vector<int> match = matchTemplateParts(names, templateInfo);
+
+  // template part index -> target part index, for re-pointing parents
+  std::vector<int> back(templateInfo.contains("parts") &&
+                                templateInfo["parts"].is_array()
+                            ? templateInfo["parts"].size()
+                            : 0,
+                        -1);
+  for (size_t i = 0; i < match.size(); ++i)
+    if (match[i] >= 0)
+      back[match[i]] = (int)i;
+
+  int matched = 0;
+  for (size_t i = 0; i < tparts.size(); ++i) {
+    if (match[i] < 0)
+      continue;
+    json merged = templateInfo["parts"][match[i]];
+    const json &mine = tparts[i];
+    merged["filename"] = mine.value("filename", "");
+    merged["textures"] = mine.contains("textures") ? mine["textures"] : json::array();
+    merged["use_custom_textures"] = mine.value("use_custom_textures", false);
+    int tparent = merged.value("parent", -1);
+    merged["parent"] =
+        (tparent >= 0 && tparent < (int)back.size()) ? back[tparent] : -1;
+    for (const auto &k : keepKeys) {
+      if (mine.contains(k))
+        merged[k] = mine[k];
+      else
+        merged.erase(k);
+    }
+    tparts[i] = merged;
+    ++matched;
+  }
+  return matched;
 }
 
 bool readHighlightColor(const json &obj, const char *key, float dest[4]) {

@@ -30,6 +30,7 @@ extern bool gQuit;
 #include "keyboard_input.h"
 #include "log_window.h"
 #include "markdown_lite.h"
+#include "mesh_import_utils.h"
 #include "model.h"
 #include "model_persistence.h"
 #include "highlight_blend.h"
@@ -1407,6 +1408,8 @@ ImGui::FileBrowser glyph_mapping_image_dialog;
 // the Log Window happens to be open), leaving the file dialog just
 // silently closing with no visible feedback in Settings itself.
 std::string g_lastImportError;
+// Shown above the Model table when a part's Import button fails.
+std::string g_lastPartImportError;
 // Which shader the next shader_resource_dialog selection should be
 // copied into as a channelN.* file - set when the "Add Resource" button
 // opens the dialog, consumed once a file is picked.
@@ -2671,7 +2674,11 @@ bool check_tab_title_exists(const std::string &title) {
 
 // Forward declarations of helper functions (defined later)
 void DrawImportPreviewControls(controller_window &w);
+void drawImportTemplatePicker(controller_window &w);
 void SaveImportedModel(controller_window &w);
+bool replacePartMeshFromFile(Model &model, int meshIndex,
+                             const std::filesystem::path &source,
+                             std::string &error);
 void writeOBJ(const std::string &path, const ImportedMesh &mesh);
 
 // ============================================================
@@ -4802,6 +4809,9 @@ void drawSettingsWindow() {
         ImGui::NewLine();
         ImGui::Separator();
 
+        if (!g_lastPartImportError.empty())
+          ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",
+                             g_lastPartImportError.c_str());
         ImGui::Text("Mesh List (%zu meshes)",
                     current_window->model.meshes.size());
         ImGui::SameLine();
@@ -4942,9 +4952,16 @@ void drawSettingsWindow() {
             ImGui::TableSetColumnIndex(2);
             if (hasMesh) {
               ImGui::PushID(i + 5000);
+              std::string bindingBefore = mesh.inputBinding;
               drawInputBindingPicker(current_window, i, mesh.inputBinding,
                                      mesh.name);
               WrappedTooltip("Choose the input that triggers this mesh.");
+              // A part bound to a stick only tilts when its Stick Max
+              // Angle is above zero, and new or imported parts start at
+              // zero, so binding a stick looked like it did nothing.
+              if (mesh.inputBinding != bindingBefore)
+                mesh.stick_max = mesh_import::stickMaxForBinding(
+                    mesh.inputBinding, mesh.stick_max);
 
               ImGui::PopID();
             } else {
@@ -5059,19 +5076,24 @@ void drawSettingsWindow() {
             }
 
             // Column 6: Actions
+            // Shown on empty rows too: a part whose file failed to load
+            // (or was replaced by a file 3dco+ couldn't read) used to
+            // lose its Import button, leaving no way to fix it from
+            // inside the app.
             ImGui::TableSetColumnIndex(6);
-            if (hasMesh) {
-              if (ImGui::Button(("Import##" + std::to_string(i)).c_str())) {
-                model_dialog.Open();
-                selected_mesh = i;
-              }
-              ImGui::SameLine();
-              if (ImGui::Button(("Del##" + std::to_string(i)).c_str())) {
-                mesh_to_delete = i;
-                show_delete_popup = true;
-              }
-            } else {
-              ImGui::TextDisabled(" ");
+            if (ImGui::Button(("Import##" + std::to_string(i)).c_str())) {
+              model_dialog.Open();
+              selected_mesh = i;
+              g_lastPartImportError.clear();
+            }
+            WrappedTooltip("Replace this part's shape with a mesh from a "
+                           "file (OBJ, FBX, glTF, ...). If the file holds "
+                           "several objects, the one with the same name "
+                           "as this part is used.");
+            ImGui::SameLine();
+            if (ImGui::Button(("Del##" + std::to_string(i)).c_str())) {
+              mesh_to_delete = i;
+              show_delete_popup = true;
             }
           }
           ImGui::EndTable();
@@ -7529,20 +7551,22 @@ void drawSettingsWindow() {
     } else {
       spdlog::debug("Selected model file: {}",
                     model_dialog.GetSelected().string());
-      const auto copy_options =
-          std::filesystem::copy_options::overwrite_existing;
-      std::filesystem::path from_path = model_dialog.GetSelected();
-      std::filesystem::path to_path = get_models_root();
-      to_path.append(ctrl_win->model.path);
-      to_path.append(mesh_filenames[selected_mesh]);
-      std::filesystem::copy(from_path, to_path, copy_options);
-
+      Mesh &target = ctrl_win->model.meshes[selected_mesh];
+      std::string error;
       makeContextCurrentSafe(ctrl_win->glfw_window);
-      loadMesh(ctrl_win->model.meshes[selected_mesh], to_path.string());
+      bool ok = replacePartMeshFromFile(ctrl_win->model, selected_mesh,
+                                        model_dialog.GetSelected(), error);
       makeContextCurrentSafe(glfw_settings_window);
-
-      writeJson(ctrl_win->model, ctrl_win->model.path + "/info.json");
-      ctrl_win->unsaved_change_count = 0;
+      if (ok) {
+        g_lastPartImportError.clear();
+        writeJson(ctrl_win->model, ctrl_win->model.path + "/info.json");
+        ctrl_win->unsaved_change_count = 0;
+      } else {
+        g_lastPartImportError = "Import into '" + target.name +
+                                "' failed: " + error +
+                                " The part was left as it was.";
+        spdlog::error("{}", g_lastPartImportError);
+      }
     }
     model_dialog.ClearSelected();
   }
@@ -7632,9 +7656,116 @@ void drawSettingsWindow() {
 //  HELPER FUNCTION DEFINITIONS
 // =========================================================================
 
+// "Copy setup from" row of the import dialog. Someone who edits a
+// bundled model in Blender (the Discord report: the DualSense with all
+// parts on one UV map) and brings it back with Import New Model gets
+// meshes with the bundled file names but none of the setup, so they had
+// to redo every input, parent, position and pivot by hand, and the
+// sticks never tilted. Picking the original model here fills the table
+// from its same-named parts, and Save copies the rest of their setup.
+void drawImportTemplatePicker(controller_window &w) {
+  namespace fs = std::filesystem;
+  ImportPreviewData &ip = w.import_preview;
+  std::string label = ip.template_model.empty() ? "None" : ip.template_model;
+  ImGui::SetNextItemWidth(260.0f);
+  if (ImGui::BeginCombo("Copy setup from", label.c_str())) {
+    if (ImGui::Selectable("None", ip.template_model.empty())) {
+      ip.template_model.clear();
+      ip.template_status.clear();
+    }
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator(get_models_root(), ec))
+      if (entry.is_directory(ec) && fs::exists(entry.path() / "info.json"))
+        names.push_back(entry.path().filename().string());
+    std::sort(names.begin(), names.end());
+    for (const auto &n : names)
+      if (ImGui::Selectable(n.c_str(), n == ip.template_model)) {
+        ip.template_model = n;
+        ip.template_status.clear();
+      }
+    ImGui::EndCombo();
+  }
+  WrappedTooltip("Made this file by editing a model that's already in "
+                 "3dco+ (same object names)? Pick that model and press "
+                 "Match to copy its setup: part, input, parent, stick "
+                 "angle, and on Save also position, pivot, travel and "
+                 "colours.");
+  ImGui::SameLine();
+  ImGui::BeginDisabled(ip.template_model.empty());
+  if (ImGui::Button("Match parts by name")) {
+    nlohmann::json templ;
+    std::ifstream in(fs::path(get_models_root()) / ip.template_model /
+                     "info.json");
+    try {
+      in >> templ;
+    } catch (const std::exception &e) {
+      templ = nlohmann::json();
+      ip.template_status = std::string("Could not read that model: ") + e.what();
+    }
+    if (templ.contains("parts") && templ["parts"].is_array()) {
+      std::vector<std::pair<std::string, std::string>> pairs;
+      for (auto &a : ip.assignments)
+        pairs.emplace_back(mesh_import::safeFileStem(a.mesh_name) + ".obj",
+                           a.mesh_name);
+      std::vector<int> match = matchTemplateParts(pairs, templ);
+      const auto &tparts = templ["parts"];
+      int matched = 0;
+      for (size_t i = 0; i < ip.assignments.size(); ++i) {
+        if (match[i] < 0)
+          continue;
+        const auto &tp = tparts[match[i]];
+        ImportAssignment &a = ip.assignments[i];
+        a.assigned_part = tp.value("assigned_part", -1);
+        int parentIdx = tp.value("parent", -1);
+        a.parent_part = (parentIdx >= 0 && parentIdx < (int)tparts.size())
+                            ? tparts[parentIdx].value("assigned_part", -1)
+                            : -1;
+        a.inputBinding = tp.value("input_binding", "");
+        float stick = tp.value("stick_max", 0.0f);
+        float trig = tp.value("trigger_max", 0.0f);
+        a.max_angle = stick > 0.0f ? stick : trig;
+        a.touch_width = tp.value("touch_width", 1.0f);
+        a.touch_height = tp.value("touch_height", 1.0f);
+        ++matched;
+      }
+      ip.template_status = "Matched " + std::to_string(matched) + " of " +
+                           std::to_string(ip.assignments.size()) +
+                           " meshes to '" + ip.template_model + "'.";
+    }
+  }
+  ImGui::EndDisabled();
+  if (!ip.template_status.empty())
+    ImGui::TextWrapped("%s", ip.template_status.c_str());
+}
+
 void DrawImportPreviewControls(controller_window &w) {
   ImGui::Text("Imported Model: %zu meshes",
               w.import_preview.imported_model.imported_meshes.size());
+
+  // The preview window's meshes are in the order they came out of the
+  // file, while this table is sorted by name and its "part" is a
+  // controller part number (0-34), not a mesh index. Everything below
+  // used to index the preview's meshes by part number, which coloured
+  // the wrong mesh and, for touchpad parts (29+) on a file with fewer
+  // meshes than that, wrote past the end of the list. Look the mesh up
+  // by name instead.
+  auto previewMesh = [&w](const ImportAssignment &a) -> Mesh * {
+    const auto &list = w.import_preview.imported_model.imported_meshes;
+    for (size_t k = 0; k < list.size() && k < w.model.meshes.size(); ++k)
+      if (list[k].name == a.mesh_name)
+        return &w.model.meshes[k];
+    return nullptr;
+  };
+  auto previewIndex = [&w](const ImportAssignment &a) -> int {
+    const auto &list = w.import_preview.imported_model.imported_meshes;
+    for (size_t k = 0; k < list.size(); ++k)
+      if (list[k].name == a.mesh_name)
+        return (int)k;
+    return -1;
+  };
+
+  drawImportTemplatePicker(w);
 
   // Sort assignments alphabetically by mesh name
   std::sort(w.import_preview.assignments.begin(),
@@ -7645,8 +7776,9 @@ void DrawImportPreviewControls(controller_window &w) {
 
   // Update mesh colors and touch dimensions in real‑time
   for (auto &assign : w.import_preview.assignments) {
-    if (assign.assigned_part >= 0 && assign.assigned_part < 35) {
-      Mesh &mesh = w.model.meshes[assign.assigned_part];
+    Mesh *meshPtr = previewMesh(assign);
+    if (meshPtr && assign.assigned_part >= 0 && assign.assigned_part < 35) {
+      Mesh &mesh = *meshPtr;
       mesh.visible = true;
       mesh.material.alpha = 1.0f;
       bool isTouchPart =
@@ -7708,11 +7840,8 @@ void DrawImportPreviewControls(controller_window &w) {
         assign.touch_width = 1.0f;
         assign.touch_height = 1.0f;
         w.import_preview.selected_mesh_index = -1;
-        if (assign.assigned_part >= 0 &&
-            assign.assigned_part < (int)w.model.meshes.size()) {
-          w.model.meshes[assign.assigned_part].stick_max = 0.0f;
-          w.model.meshes[assign.assigned_part].trigger_max = 0.0f;
-        }
+        if (assign.assigned_part >= 5 && assign.assigned_part <= 8)
+          assign.max_angle = mesh_import::kDefaultStickMaxRadians;
         spdlog::debug("Assigned mesh '{}' to part {} ({})", assign.mesh_name,
                       assign.assigned_part,
                       assign.assigned_part >= 0
@@ -7722,7 +7851,11 @@ void DrawImportPreviewControls(controller_window &w) {
       ImGui::PopID();
 
       ImGui::TableSetColumnIndex(2);
-      bool isStick = (assign.assigned_part == 5 || assign.assigned_part == 6);
+      // Sticks and rings (5-8) as on the bundled models, where the ring
+      // carries the stick input and the stick and cap are its children,
+      // plus any part bound to a stick input.
+      bool isStick = (assign.assigned_part >= 5 && assign.assigned_part <= 8) ||
+                     mesh_import::isStickBinding(assign.inputBinding);
       bool isTrigger = (assign.assigned_part == 3 || assign.assigned_part == 4);
       if (isStick || isTrigger) {
         float max_angle_deg = glm::degrees(assign.max_angle);
@@ -7733,14 +7866,6 @@ void DrawImportPreviewControls(controller_window &w) {
         if (ImGui::SliderFloat("##maxangle", &max_angle_deg, min_deg, max_deg,
                                "%.1f°")) {
           assign.max_angle = glm::radians(max_angle_deg);
-          if (assign.assigned_part >= 0 &&
-              assign.assigned_part < (int)w.model.meshes.size()) {
-            if (isStick)
-              w.model.meshes[assign.assigned_part].stick_max = assign.max_angle;
-            else if (isTrigger)
-              w.model.meshes[assign.assigned_part].trigger_max =
-                  assign.max_angle;
-          }
         }
         WrappedTooltip("Maximum rotation/pull angle in degrees.");
         ImGui::PopID();
@@ -7778,11 +7903,8 @@ void DrawImportPreviewControls(controller_window &w) {
             assign.touch_width = 0.01f;
           if (assign.touch_width > 5.0f)
             assign.touch_width = 5.0f;
-          if (assign.assigned_part >= 0 &&
-              assign.assigned_part < (int)w.model.meshes.size()) {
-            w.model.meshes[assign.assigned_part].touch_width =
-                assign.touch_width;
-          }
+          if (Mesh *pm = previewMesh(assign))
+            pm->touch_width = assign.touch_width;
         }
         if (ImGui::IsItemHovered())
           DraggableTooltip("Touch area width (world units). Adjust to match "
@@ -7801,11 +7923,8 @@ void DrawImportPreviewControls(controller_window &w) {
             assign.touch_height = 0.01f;
           if (assign.touch_height > 5.0f)
             assign.touch_height = 5.0f;
-          if (assign.assigned_part >= 0 &&
-              assign.assigned_part < (int)w.model.meshes.size()) {
-            w.model.meshes[assign.assigned_part].touch_height =
-                assign.touch_height;
-          }
+          if (Mesh *pm = previewMesh(assign))
+            pm->touch_height = assign.touch_height;
         }
         WrappedTooltip("Touch area height (world units). Adjust to match "
                        "your physical controller.");
@@ -7817,7 +7936,7 @@ void DrawImportPreviewControls(controller_window &w) {
       ImGui::TableSetColumnIndex(6);
       ImGui::PushID(i);
       if (ImGui::Button("Highlight")) {
-        w.import_preview.selected_mesh_index = i;
+        w.import_preview.selected_mesh_index = previewIndex(assign);
       }
       WrappedTooltip("Highlight this mesh in the 3D view.");
       if (assign.assigned_part == -1) {
@@ -7840,8 +7959,12 @@ void DrawImportPreviewControls(controller_window &w) {
       // when switching between this dialog and the Model table -
       // no real model will ever have 100000 meshes.
       ImGui::PushID(i + 5000);
+      std::string bindingBefore = assign.inputBinding;
       drawInputBindingPicker(&w, 100000 + (int)i, assign.inputBinding,
                              assign.mesh_name);
+      if (assign.inputBinding != bindingBefore)
+        assign.max_angle =
+            mesh_import::stickMaxForBinding(assign.inputBinding, assign.max_angle);
       WrappedTooltip("Choose the input that will drive this part once "
                      "imported - optional, can also be set up afterward "
                      "in the Model table.");
@@ -7942,6 +8065,73 @@ void buildMeshFromImported(Mesh &mesh, const ImportedMesh &imported) {
   glBindVertexArray(0);
 }
 
+// After "Copy setup from": a part that was already in place in the
+// imported file would be moved a second time by the template's
+// position. Move such parts' geometry back to the origin, the way the
+// bundled models store them, so position, pivot and stick tilt line up.
+// Works for any template model; parts at the origin are left alone.
+static void unplaceTemplateParts(const nlohmann::json &target,
+                                 const nlohmann::json &templ,
+                                 const std::filesystem::path &modelDir,
+                                 const std::filesystem::path &templDir) {
+  namespace fs = std::filesystem;
+  using mesh_import::Vec3;
+  if (!target.contains("parts") || !templ.contains("parts"))
+    return;
+  const auto &parts = target["parts"];
+  const auto &tparts = templ["parts"];
+  std::vector<std::pair<std::string, std::string>> names;
+  for (const auto &p : parts)
+    names.push_back({p.value("filename", std::string()),
+                     p.value("name", std::string())});
+  std::vector<int> match = matchTemplateParts(names, templ);
+
+  auto readFile = [](const fs::path &f, std::string &text) {
+    std::ifstream in(f, std::ios::binary);
+    if (!in)
+      return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    text = ss.str();
+    return true;
+  };
+  // Where a part is moved to: its position plus its parents' (at rest).
+  auto worldOffset = [&](int i) {
+    Vec3 o{0, 0, 0};
+    for (int guard = 0; i >= 0 && i < (int)parts.size() && guard < 64;
+         ++guard) {
+      const auto &pos = parts[i].value("position", nlohmann::json::array());
+      for (int k = 0; k < 3 && k < (int)pos.size(); ++k)
+        o[k] += pos[k].get<double>();
+      i = parts[i].value("parent", -1);
+    }
+    return o;
+  };
+
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (match[i] < 0)
+      continue;
+    fs::path mineFile = modelDir / parts[i].value("filename", std::string());
+    fs::path templFile =
+        templDir / tparts[match[i]].value("filename", std::string());
+    std::string mineText, templText;
+    if (!readFile(mineFile, mineText) || !readFile(templFile, templText))
+      continue;
+    Vec3 mineC, templC;
+    if (!mesh_import::objCenter(mineText, mineC) ||
+        !mesh_import::objCenter(templText, templC))
+      continue;
+    Vec3 offset = worldOffset((int)i);
+    if (!mesh_import::isAlreadyPlaced(mineC, templC, offset))
+      continue;
+    std::ofstream out(mineFile, std::ios::binary | std::ios::trunc);
+    out << mesh_import::shiftObjVertices(mineText, offset);
+    spdlog::info("'{}' was already in place; moved it to the origin so the "
+                 "copied position applies once.",
+                 parts[i].value("name", std::string()));
+  }
+}
+
 void SaveImportedModel(controller_window &w) {
   std::string model_name = w.import_preview.save_name;
   if (model_name.empty()) {
@@ -8008,8 +8198,14 @@ void SaveImportedModel(controller_window &w) {
     mesh.name = assign.mesh_name;
     mesh.assignedPart = assign.assigned_part;
     mesh.parentIndex = assign.parent_part;
-    mesh.stick_max = assign.max_angle;
-    mesh.trigger_max = assign.max_angle;
+    // The one Max Angle column means pull for triggers and tilt for
+    // everything else; it used to be written into both. A part bound
+    // to a stick but left at 0 degrees gets the bundled models' 20.
+    bool triggerPart = assign.assigned_part == 3 || assign.assigned_part == 4;
+    mesh.stick_max = triggerPart ? 0.0f
+                                 : mesh_import::stickMaxForBinding(
+                                       assign.inputBinding, assign.max_angle);
+    mesh.trigger_max = triggerPart ? assign.max_angle : 0.0f;
     mesh.touch_width = assign.touch_width;
     mesh.touch_height = assign.touch_height;
     mesh.inputBinding = assign.inputBinding;
@@ -8067,6 +8263,40 @@ void SaveImportedModel(controller_window &w) {
     return;
   }
 
+  // Copy the rest of the chosen model's setup (position, pivot,
+  // rotation, travel, popup, colours, touchpad flags, ...) onto the
+  // parts with the same names. What the table says for part, input,
+  // parent, angle and touch size is kept as the user left it.
+  if (!w.import_preview.template_model.empty()) {
+    namespace fs = std::filesystem;
+    try {
+      nlohmann::json target, templ;
+      {
+        std::ifstream a(new_model_path + "/info.json");
+        a >> target;
+      }
+      {
+        std::ifstream b(fs::path(get_models_root()) /
+                        w.import_preview.template_model / "info.json");
+        b >> templ;
+      }
+      int matched = applyTemplateParts(
+          target, templ,
+          {"assigned_part", "input_binding", "parent", "stick_max",
+           "trigger_max", "touch_width", "touch_height", "name"});
+      unplaceTemplateParts(target, templ, fs::path(new_model_path),
+                           fs::path(get_models_root()) /
+                               w.import_preview.template_model);
+      std::ofstream out(new_model_path + "/info.json");
+      out << target.dump(2);
+      spdlog::info("Copied setup from '{}' onto {} parts.",
+                   w.import_preview.template_model, matched);
+    } catch (const std::exception &e) {
+      spdlog::error("Could not copy setup from '{}': {}",
+                    w.import_preview.template_model, e.what());
+    }
+  }
+
   spdlog::info("New model saved successfully: {} meshes.",
                w.model.meshes.size());
 
@@ -8084,6 +8314,159 @@ void SaveImportedModel(controller_window &w) {
   }
   // Remove the tab
   removeTab(w.ID);
+}
+
+// Replaces one part's geometry from a file the user picked with that
+// row's Import button. The new shape is written to the file info.json
+// already names for the part, so it is still there after a restart.
+//
+// What it used to do, and why parts went missing:
+//  - It always wrote to a fixed list of 35 standard file names picked by
+//    row number, not to the part's own file. Row 24 of the DualSense
+//    (touchpad) went to "misc.obj" and rows 25-26 (touch points) to
+//    "paddle1/2.obj", so those changes vanished on the next start; on a
+//    model with more than 35 parts (the keyboards) it read past the end
+//    of that list.
+//  - It copied whatever file was picked straight over the part's .obj,
+//    even though the dialog offers FBX/glTF/... too. Only OBJ text can be
+//    read back, so the part became empty, and its row lost the Import
+//    button that could have fixed it.
+// Now anything that isn't a single-object OBJ goes through the same
+// importer as "Import New Model" and is saved as OBJ, and the old file
+// is only replaced once the new one has been read back successfully.
+bool replacePartMeshFromFile(Model &model, int meshIndex,
+                             const std::filesystem::path &source,
+                             std::string &error) {
+  namespace fs = std::filesystem;
+  if (meshIndex < 0 || meshIndex >= (int)model.meshes.size()) {
+    error = "no part is selected.";
+    return false;
+  }
+  Mesh &target = model.meshes[meshIndex];
+  std::string fileName =
+      mesh_import::partFileName(target.filename, target.name, meshIndex);
+  fs::path dest = fs::path(get_models_root()) / model.path / fileName;
+  fs::path temp = dest;
+  temp += ".import-tmp";
+
+  std::string ext = source.extension().string();
+  for (auto &c : ext)
+    c = (char)tolower((unsigned char)c);
+
+  // An OBJ exported from Blender with "Selected Only" off holds every
+  // object in the scene; count its objects to know whether it can be
+  // used as is.
+  int objObjects = 0;
+  if (ext == ".obj") {
+    std::ifstream in(source);
+    std::string line;
+    while (std::getline(in, line))
+      if (line.rfind("o ", 0) == 0)
+        ++objObjects;
+  }
+
+  std::error_code ec;
+  if (ext == ".obj" && objObjects <= 1) {
+    fs::copy_file(source, temp, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+      error = "could not copy the file (" + ec.message() + ").";
+      return false;
+    }
+  } else {
+    Model imported;
+    importModelFile(imported, source.string());
+    std::vector<std::string> names;
+    for (auto &im : imported.imported_meshes)
+      names.push_back(im.name);
+    int pick = mesh_import::pickMeshForPart(names, fileName, target.name);
+    if (pick < 0) {
+      if (names.empty()) {
+        error = "no meshes were found in that file.";
+      } else {
+        std::string list;
+        for (size_t i = 0; i < names.size() && i < 8; ++i)
+          list += (i ? ", " : "") + names[i];
+        if (names.size() > 8)
+          list += ", ...";
+        error = "that file holds " + std::to_string(names.size()) +
+                " objects (" + list + ") and none is named '" +
+                fs::path(fileName).stem().string() + "' or '" + target.name +
+                "'. Rename the object to match, or export only that object.";
+      }
+      return false;
+    }
+    // importModelFile() flips V (aiProcess_FlipUVs) for the import
+    // preview, while the OBJ files every other part of this model was
+    // loaded from are read as written. Undo the flip so a texture lines
+    // up on this part the same way it does on its neighbours.
+    ImportedMesh part = imported.imported_meshes[pick];
+    for (auto &t : part.texcoords)
+      t.y = 1.0f - t.y;
+    writeOBJ(temp.string(), part);
+  }
+
+  // Bundled parts that move (sticks, triggers, ...) sit at the origin
+  // and are put in place by their position. If the new object was
+  // exported where it sits on the controller instead, it would be moved
+  // twice: bring it back to the origin. Same check for every model.
+  if (target.hasBBox) {
+    mesh_import::Vec3 offset{0, 0, 0};
+    for (int i = meshIndex, guard = 0;
+         i >= 0 && i < (int)model.meshes.size() && guard < 64; ++guard) {
+      for (int k = 0; k < 3; ++k)
+        offset[k] += model.meshes[i].position[k];
+      i = model.meshes[i].parentIndex;
+    }
+    glm::vec3 oc = (target.bboxMin + target.bboxMax) * 0.5f;
+    mesh_import::Vec3 oldC{oc.x, oc.y, oc.z}, newC;
+    std::string text;
+    {
+      std::ifstream in(temp, std::ios::binary);
+      std::ostringstream ss;
+      ss << in.rdbuf();
+      text = ss.str();
+    }
+    if (mesh_import::objCenter(text, newC) &&
+        mesh_import::isAlreadyPlaced(newC, oldC, offset)) {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      out << mesh_import::shiftObjVertices(text, offset);
+      spdlog::info("'{}' was exported in place; moved it to the origin so "
+                   "its position applies once.",
+                   target.name);
+    }
+  }
+
+  Mesh fresh;
+  loadMesh(fresh, temp.string());
+  if (fresh.elements == 0) {
+    fs::remove(temp, ec);
+    error = "3dco+ could not read any triangles from that file.";
+    return false;
+  }
+  fs::rename(temp, dest, ec);
+  if (ec) {
+    fs::copy_file(temp, dest, fs::copy_options::overwrite_existing, ec);
+    fs::remove(temp, ec);
+  }
+
+  // Swap in the new geometry, keeping every setting of the part.
+  if (target.vao)
+    glDeleteVertexArrays(1, &target.vao);
+  if (target.vbo)
+    glDeleteBuffers(1, &target.vbo);
+  if (target.ebo)
+    glDeleteBuffers(1, &target.ebo);
+  target.vao = fresh.vao;
+  target.vbo = fresh.vbo;
+  target.ebo = fresh.ebo;
+  target.elements = fresh.elements;
+  target.hasBBox = fresh.hasBBox;
+  target.bboxMin = fresh.bboxMin;
+  target.bboxMax = fresh.bboxMax;
+  target.filename = fileName;
+  spdlog::info("Replaced part '{}' with '{}' (saved as {}).", target.name,
+               source.string(), dest.string());
+  return true;
 }
 
 void writeOBJ(const std::string &path, const ImportedMesh &mesh) {
