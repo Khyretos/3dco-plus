@@ -114,7 +114,7 @@ void main()
     finalColor = floor(finalColor * 7.0 + 0.5) / 7.0;
     finalColor = clamp(finalColor, 0.0, 1.0);
 
-    finalColor = mix(finalColor, highlight_color.rgb, highlight_value * highlight_color.a);
+    finalColor = blendHighlight(finalColor, highlight_color.rgb, highlight_value * highlight_color.a);
 
     // Thin dark grid line between blocks, emphasizing the pixel grid
     // the way pixel-art upscalers often do.

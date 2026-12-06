@@ -11,16 +11,24 @@
 // that existed before this list (Add, Replace), so older saves load
 // unchanged.
 //
-// The fragment shader (shaders.cpp, "Combine highlight with press
-// value") does the same math in GLSL. blendHighlightChannel() below is
-// its C++ twin, kept channel-for-channel identical so the doctests in
-// tests/test_highlight_blend.cpp pin down what each mode does. Change
-// one, change both.
+// HIGHLIGHT_BLEND_GLSL below is the GLSL side: the
+// highlight_blend_mode uniform plus blendHighlight(base, hl, strength).
+// The main fragment shader (shaders.cpp) pastes it in, the ShaderToy
+// wrapper (adaptShaderToy(), shader.cpp) adds it, and the built-in
+// effect shaders (assets/shaders/*) get it injected because they call
+// blendHighlight() (see injectHighlightBlendGlsl()). So every shader
+// honours the same Highlight Blend Mode setting.
+//
+// blendHighlightChannel() is its C++ twin, kept channel-for-channel
+// identical so the doctests in tests/test_highlight_blend.cpp pin down
+// what each mode does (a GPU check rendered the real shader and
+// matched it within 1/255). Change one, change both.
 //
 // Header-only, standard library only: no GL, no ImGui.
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 enum HighlightBlendMode {
   HighlightBlend_Add = 0,
@@ -56,6 +64,11 @@ inline int sanitizeHighlightBlendMode(int mode) {
 // always shows its own color whatever the mode.
 inline float blendHighlightChannel(int mode, float base, float hl,
                                    float strength) {
+  // Lit colors can go above 1.0 (bright specular, HDR-ish effect
+  // shaders); the blend modes are defined on 0..1, so clamp first, as
+  // the screen would anyway. Without this, Multiply on a 1.3 white
+  // came out brighter than the highlight itself.
+  base = std::min(std::max(base, 0.0f), 1.0f);
   float blended;
   switch (sanitizeHighlightBlendMode(mode)) {
   case HighlightBlend_Replace:
@@ -78,6 +91,38 @@ inline float blendHighlightChannel(int mode, float base, float hl,
     return std::min(base + hl * strength, 1.0f);
   }
   return base + (blended - base) * strength; // GLSL mix(base, blended, s)
+}
+
+// A string literal (not a std::string) so shaders.cpp can splice it
+// into its own literal shader source at compile time.
+#define HIGHLIGHT_BLEND_GLSL                                               \
+  "uniform int highlight_blend_mode;\n"                                   \
+  "vec3 blendHighlight(vec3 base, vec3 hl, float s) {\n"                  \
+  "    base = clamp(base, 0.0, 1.0);\n"                                   \
+  "    if (highlight_blend_mode == 1)\n"                                  \
+  "        return mix(base, hl, s);\n"                                    \
+  "    if (highlight_blend_mode == 2)\n"                                  \
+  "        return mix(base, base * hl, s);\n"                             \
+  "    if (highlight_blend_mode == 3)\n"                                  \
+  "        return mix(base, vec3(1.0) - (vec3(1.0) - base) *\n"           \
+  "            (vec3(1.0) - hl), s);\n"                                   \
+  "    if (highlight_blend_mode == 4)\n"                                  \
+  "        return mix(base, abs(base - hl), s);\n"                        \
+  "    if (highlight_blend_mode == 5)\n"                                  \
+  "        return mix(base, base + hl - 2.0 * base * hl, s);\n"           \
+  "    return min(base + hl * s, vec3(1.0));\n"                           \
+  "}\n"
+
+// For a fragment shader source with its #version line already removed:
+// prepends HIGHLIGHT_BLEND_GLSL when the shader calls blendHighlight()
+// but doesn't define it itself (the built-in effect shaders). Anything
+// else, such as a user's own shader that never heard of blend modes,
+// is returned unchanged.
+inline std::string injectHighlightBlendGlsl(const std::string &src) {
+  if (src.find("blendHighlight(") == std::string::npos ||
+      src.find("vec3 blendHighlight(") != std::string::npos)
+    return src;
+  return std::string(HIGHLIGHT_BLEND_GLSL) + src;
 }
 
 #endif // HIGHLIGHT_BLEND_H

@@ -89,7 +89,7 @@ void main()
     float diff = max(dot(norm, -lightDir), 0.0);
     rainbow *= (0.8 + 0.2 * diff);
 
-    rainbow = mix(rainbow, highlight_color.rgb, highlight_value * highlight_color.a);
+    rainbow = blendHighlight(rainbow, highlight_color.rgb, highlight_value * highlight_color.a);
 
     FragColor = vec4(rainbow, material.alpha);
 }

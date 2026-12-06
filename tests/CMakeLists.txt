@@ -195,7 +195,9 @@ add_test(NAME highlight_colour COMMAND test_highlight_colour)
 # model_persistence.cpp for readHighlightBlendMode() (so the same
 # include dirs as test_model_persistence), and shaders.cpp - plain
 # string constants, no GL calls - so it can check the real fragment
-# shader has a branch for every blend mode.
+# shader uses the shared blend function. Reads assets/shaders/ from
+# the source tree (SHADER_ASSETS_DIR) to check the effect shaders and
+# the old-copy upgrade (shader_upgrade.h).
 add_executable(test_highlight_blend
     test_highlight_blend.cpp
     ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
@@ -206,7 +208,8 @@ target_include_directories(test_highlight_blend PRIVATE
     ${SDL3_INCLUDE_DIRS}
     ${NLOHMANN_JSON_INCLUDE_DIRS}
 )
-target_compile_definitions(test_highlight_blend PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_definitions(test_highlight_blend PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    SHADER_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets/shaders")
 target_compile_options(test_highlight_blend PRIVATE
     "-iquote${CMAKE_SOURCE_DIR}/src"
     "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
