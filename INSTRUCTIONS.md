@@ -321,6 +321,7 @@ Credits to [DAT](https://www.youtube.com/@gitardat) for the amazing 3D keyboard 
 | Metallic Map  | Grayscale; brighter = more metallic.                                                                                                                                                          |
 | Roughness Map | Grayscale; brighter = softer/rougher reflections, darker = sharper/glossier.                                                                                                                  |
 | AO Map        | Grayscale; darker = more occluded (crevices, contact points), brighter = more exposed to ambient light.                                                                                       |
+| Alpha Mask    | Makes parts of the mesh see-through (fake shadows, floating logos/text). **Mask From**: White = visible, Black = visible, or Image transparency (the PNG's own alpha). The visible part uses the part's color or a Diffuse/Emissive texture. |
 
 Any of these can also be set once for the whole model instead of per part — see [Materials](#materials).
 

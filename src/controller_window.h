@@ -487,6 +487,21 @@ typedef struct controller_window_struct {
   // instead of silently showing an opaque window when they enable
   // "Transparent Background" on a system that can't do it.
   bool transparency_supported = true;
+  // Offscreen multisampled render target, used on X11 only. Xorg's GLX
+  // never gives a 32-bit (alpha) visual to a multisampled framebuffer
+  // config (see xserver glx/glxdricommon.c), so asking GLFW for both 4x
+  // MSAA and a transparent framebuffer there always got an opaque
+  // window. On X11 the window itself is therefore created without MSAA
+  // (which lets GLFW pick the transparent visual), and anti-aliasing
+  // instead comes from drawing each frame into this multisampled
+  // framebuffer and resolving it into the window's own one. See
+  // createControllerWindow() and drawControllerWindows().
+  bool msaa_offscreen = false;
+  unsigned int msaa_fbo = 0;
+  unsigned int msaa_color_rb = 0;
+  unsigned int msaa_depth_rb = 0;
+  int msaa_width = 0;
+  int msaa_height = 0;
   std::string window_title;
 
 #if defined(_WIN32)

@@ -31,6 +31,7 @@ extern bool gQuit;
 #include "log_window.h"
 #include "markdown_lite.h"
 #include "model.h"
+#include "model_persistence.h"
 #include "settings.h"
 #include "settings_window.h"
 #include "shader.h"
@@ -1003,11 +1004,15 @@ static void drawTextureEditor(Texture *t, controller_window *current_window) {
     metallic_map,
     roughness_map,
     ao_map,
+    alpha_mask,
     type_count
   };
+  static_assert(alpha_mask == TEXTURE_TYPE_ALPHA_MASK &&
+                    type_count == TEXTURE_TYPE_COUNT,
+                "keep in step with model_persistence.h and the shader");
   const char *type_names[type_count] = {
       "Diffuse",      "Specular",      "Emissive", "Normal Map",
-      "Metallic Map", "Roughness Map", "AO Map"};
+      "Metallic Map", "Roughness Map", "AO Map",   "Alpha Mask"};
   if (ImGui::Combo("Type", &t->type, type_names, type_count))
     current_window->unsaved_change_count++;
   WrappedTooltip("Texture type - Diffuse (base color), Specular "
@@ -1024,7 +1029,27 @@ static void drawTextureEditor(Texture *t, controller_window *current_window) {
                  "map is dark, softer and dimmer where it's bright), AO "
                  "Map (ambient occlusion - darkens crevices and contact "
                  "points that wouldn't naturally catch ambient light, "
-                 "brightest where a surface is fully exposed).");
+                 "brightest where a surface is fully exposed), Alpha "
+                 "Mask (makes parts of the mesh see-through - for a "
+                 "fake shadow under the model, a floating logo or text "
+                 "that moves with it; pick below whether the mask comes "
+                 "from the image's brightness or its own transparency).");
+  if (t->type == alpha_mask) {
+    const char *mask_names[ALPHA_MASK_MODE_COUNT] = {
+        "White = visible", "Black = visible", "Image transparency"};
+    if (ImGui::Combo("Mask From", &t->alphaMaskMode, mask_names,
+                     ALPHA_MASK_MODE_COUNT))
+      current_window->unsaved_change_count++;
+    WrappedTooltip(
+        "Where the see-through amount comes from. White = visible: "
+        "white parts of the image show the mesh, black parts hide it. "
+        "Black = visible: the opposite - use this for a baked shadow "
+        "drawn as a dark blob on a white image. Image transparency: "
+        "uses the image's own alpha channel (a PNG logo or text with "
+        "a transparent background). The visible part takes the "
+        "mesh's color, or a Diffuse texture if you add one too - for "
+        "a shadow, set the mesh color to black.");
+  }
   enum Wrap { repeat, mirror_repeat, clamp_edge, clamp_border, wrap_count };
   const char *wrap_names[wrap_count] = {"Repeat", "Mirrored Repeat",
                                         "Clamp to Edge", "Clamp to Border"};
@@ -3611,8 +3636,10 @@ void drawSettingsWindow() {
                 "Your graphics driver / display server did not grant a "
                 "transparent framebuffer for this window, so the "
                 "background will stay solid regardless of this setting. "
-                "This is a driver/display-server limitation, not something "
-                "this app's settings can override. Check the log for "
+                "On Linux with X11 (for example Xfce, MATE or Cinnamon) "
+                "this means desktop compositing was off when the window "
+                "was created: turn compositing on in your desktop's "
+                "settings, then restart 3dco+. Check the log for "
                 "details.");
           }
 #endif

@@ -88,6 +88,13 @@ typedef struct texture_struct {
   // comment just above for why an existing texture loaded from a
   // saved model is entirely unaffected by this default either way.
   bool flipY = false;
+  // Only used when type is the Alpha Mask type (TEXTURE_TYPE_ALPHA_MASK,
+  // model_persistence.h): where the per-pixel opacity is read from.
+  // 0 = brightness (white shows the mesh, black hides it), 1 = inverted
+  // brightness (black shows, white hides - e.g. a baked shadow drawn as
+  // a dark blob on white), 2 = the image's own alpha channel (a PNG
+  // logo with a transparent background). See ALPHA_MASK_* below.
+  int alphaMaskMode = 0;
 } Texture;
 
 enum InputType {
