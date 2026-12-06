@@ -98,5 +98,68 @@ matchTemplateParts(const std::vector<std::pair<std::string, std::string>> &parts
 // Returns how many parts matched.
 int applyTemplateParts(nlohmann::json &target, const nlohmann::json &templateInfo,
                        const std::vector<std::string> &keepKeys = {});
+// Reads a highlight colour stored as [r, g, b] (alpha = 1) or
+// [r, g, b, a]. Older settings.json files and hand-written info.json
+// files only have three numbers; dropping the alpha (or rejecting the
+// whole colour) was part of GitHub #11. Returns false and leaves dest
+// untouched when the key is missing or is not a 3/4-number array.
+bool readHighlightColor(const nlohmann::json &obj, const char *key,
+                        float dest[4]);
+
+// The per-mesh highlight override as settings.json stores it, one
+// entry per mesh, by index. A mesh the window never overrode
+// (custom_highlight_window_set false) gets an empty object, so the
+// model's info.json stays in charge of it.
+nlohmann::json saveMeshHighlightOverride(const Mesh &mesh);
+
+// Applies one settings.json entry written by saveMeshHighlightOverride()
+// (or by an older version, which wrote every mesh with only RGB).
+// - Entry names a different mesh: ignored.
+// - New entry ("window_override": true): applied in full, alpha too.
+// - Old entry: applied only when it turns the override on. An old
+//   "use_custom_highlight": false was written for every mesh by
+//   default, so it must not switch off an override set in info.json.
+void applyMeshHighlightOverride(Mesh &mesh, const nlohmann::json &entry);
+
+// Texture "type" values, matching the Type combo in
+// settings_window.cpp's drawTextureEditor() and the shader's own
+// textures[i].type checks (shaders.cpp). Only the one this file's
+// helpers need by name is listed here.
+constexpr int TEXTURE_TYPE_ALPHA_MASK = 7;
+constexpr int TEXTURE_TYPE_COUNT = 8;
+
+// Texture::alphaMaskMode values - see that field's own comment in
+// model.h.
+constexpr int ALPHA_MASK_BRIGHTNESS = 0;
+constexpr int ALPHA_MASK_INVERTED = 1;
+constexpr int ALPHA_MASK_ALPHA_CHANNEL = 2;
+constexpr int ALPHA_MASK_MODE_COUNT = 3;
+
+// Reads every saved setting of one texture entry (a per-part
+// "textures" item or a "global_textures" item of info.json) into t,
+// using the same defaults for missing keys that a freshly added
+// texture starts with. Path and the GL id are left to the caller
+// (resolving the path and loading the image need the filesystem and a
+// GL context). Out-of-range type/alphaMaskMode values (a model saved
+// by a newer version) fall back to Diffuse / brightness instead of
+// reaching the shader as an unknown value.
+void readTextureFields(Texture &t, const nlohmann::json &j);
+
+// True when a mesh needs the blended pass of drawModel(): its material
+// alpha is below 1, or one of the textures it actually draws with is an
+// Alpha Mask. Such meshes are drawn after every opaque one, farthest
+// first, without writing depth - so a see-through part (a fake shadow
+// plane, a floating logo) never hides what is behind it.
+bool meshIsTranslucent(float materialAlpha,
+                       const std::vector<const Texture *> &effectiveTextures);
+
+// Reads a saved highlight blend mode (highlight_blend.h) from obj[key]:
+// the per-mesh "custom_highlight_blend_mode" in a model's info.json and
+// in settings.json, and the global "highlight_blend_mode" in
+// settings.json. Missing, not a number, or a mode this build doesn't
+// know -> Add (0), the default. Always returns a value to assign, never
+// "leave whatever was there", for the same reuse reason as
+// loadModelMetadata() above.
+int readHighlightBlendMode(const nlohmann::json &obj, const char *key);
 
 #endif // MODEL_PERSISTENCE_H

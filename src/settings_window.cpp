@@ -17,6 +17,7 @@
 #include "controller_window.h"
 #include "icon_data.h"
 #include "imfilebrowser.h"
+#include "model_persistence.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "input_history_glyphs.h"
@@ -32,6 +33,7 @@ extern bool gQuit;
 #include "mesh_import_utils.h"
 #include "model.h"
 #include "model_persistence.h"
+#include "highlight_blend.h"
 #include "settings.h"
 #include "settings_window.h"
 #include "shader.h"
@@ -916,17 +918,24 @@ extern GLFWwindow *glfw_settings_window;
 // place; current_window is only needed for its unsaved_change_count.
 static void drawHighlightBlendModeCombo(int *blendMode,
                                         controller_window *current_window) {
-  static const char *blendModeNames[] = {"Add", "Replace"};
-  if (ImGui::Combo("Highlight Blend Mode", blendMode, blendModeNames, 2)) {
+  *blendMode = sanitizeHighlightBlendMode(*blendMode);
+  if (ImGui::Combo("Highlight Blend Mode", blendMode,
+                   highlightBlendModeNames(), HighlightBlend_Count)) {
     current_window->unsaved_change_count++;
   }
   WrappedTooltip(
-      "Add (default): the highlight color is added on top of the "
-      "button's own texture, so the underlying texture stays visible "
-      "and brightens/tints rather than disappearing - closer to how a "
-      "real backlit key looks. Replace: at full strength, the "
-      "highlight color completely covers the button's own texture "
-      "instead.");
+      "How the highlight color mixes with the button's own color when "
+      "pressed.\n"
+      "Add (default): adds the highlight on top, so the texture stays "
+      "visible and brightens/tints - like a backlit key.\n"
+      "Replace: at full strength the highlight color covers the "
+      "texture.\n"
+      "Multiply: darkens; a white highlight changes nothing.\n"
+      "Screen: lightens; a black highlight changes nothing.\n"
+      "Difference: subtracts; a white highlight inverts the colors.\n"
+      "Exclusion: like Difference but softer in the mid-tones; a "
+      "white highlight inverts the colors (black becomes white and "
+      "white becomes black).");
 }
 
 // Shared Type + Wrap Mode + Border Color + Offset/Scale/Rotation/Flip
@@ -1004,11 +1013,15 @@ static void drawTextureEditor(Texture *t, controller_window *current_window) {
     metallic_map,
     roughness_map,
     ao_map,
+    alpha_mask,
     type_count
   };
+  static_assert(alpha_mask == TEXTURE_TYPE_ALPHA_MASK &&
+                    type_count == TEXTURE_TYPE_COUNT,
+                "keep in step with model_persistence.h and the shader");
   const char *type_names[type_count] = {
       "Diffuse",      "Specular",      "Emissive", "Normal Map",
-      "Metallic Map", "Roughness Map", "AO Map"};
+      "Metallic Map", "Roughness Map", "AO Map",   "Alpha Mask"};
   if (ImGui::Combo("Type", &t->type, type_names, type_count))
     current_window->unsaved_change_count++;
   WrappedTooltip("Texture type - Diffuse (base color), Specular "
@@ -1025,7 +1038,27 @@ static void drawTextureEditor(Texture *t, controller_window *current_window) {
                  "map is dark, softer and dimmer where it's bright), AO "
                  "Map (ambient occlusion - darkens crevices and contact "
                  "points that wouldn't naturally catch ambient light, "
-                 "brightest where a surface is fully exposed).");
+                 "brightest where a surface is fully exposed), Alpha "
+                 "Mask (makes parts of the mesh see-through - for a "
+                 "fake shadow under the model, a floating logo or text "
+                 "that moves with it; pick below whether the mask comes "
+                 "from the image's brightness or its own transparency).");
+  if (t->type == alpha_mask) {
+    const char *mask_names[ALPHA_MASK_MODE_COUNT] = {
+        "White = visible", "Black = visible", "Image transparency"};
+    if (ImGui::Combo("Mask From", &t->alphaMaskMode, mask_names,
+                     ALPHA_MASK_MODE_COUNT))
+      current_window->unsaved_change_count++;
+    WrappedTooltip(
+        "Where the see-through amount comes from. White = visible: "
+        "white parts of the image show the mesh, black parts hide it. "
+        "Black = visible: the opposite - use this for a baked shadow "
+        "drawn as a dark blob on a white image. Image transparency: "
+        "uses the image's own alpha channel (a PNG logo or text with "
+        "a transparent background). The visible part takes the "
+        "mesh's color, or a Diffuse texture if you add one too - for "
+        "a shadow, set the mesh color to black.");
+  }
   enum Wrap { repeat, mirror_repeat, clamp_edge, clamp_border, wrap_count };
   const char *wrap_names[wrap_count] = {"Repeat", "Mirrored Repeat",
                                         "Clamp to Edge", "Clamp to Border"};
@@ -3618,8 +3651,10 @@ void drawSettingsWindow() {
                 "Your graphics driver / display server did not grant a "
                 "transparent framebuffer for this window, so the "
                 "background will stay solid regardless of this setting. "
-                "This is a driver/display-server limitation, not something "
-                "this app's settings can override. Check the log for "
+                "On Linux with X11 (for example Xfce, MATE or Cinnamon) "
+                "this means desktop compositing was off when the window "
+                "was created: turn compositing on in your desktop's "
+                "settings, then restart 3dco+. Check the log for "
                 "details.");
           }
 #endif
@@ -4943,6 +4978,13 @@ void drawSettingsWindow() {
                 const Mesh &candidate = current_window->model.meshes[k];
                 if (candidate.elements == 0)
                   continue;
+                // Hide meshes that hang under this one (directly or
+                // further down): picking one would make a parent loop.
+                // Keep the current parent listed whatever happens, so
+                // the combo always shows it.
+                if (k != mesh.parentIndex &&
+                    wouldCreateCycle(current_window->model, i, k))
+                  continue;
                 std::string label = !candidate.name.empty()
                                         ? candidate.name
                                         : ("Mesh " + std::to_string(k));
@@ -4998,7 +5040,9 @@ void drawSettingsWindow() {
                 }
               }
               WrappedTooltip(
-                  "Attach this mesh to a parent part (e.g., stick).");
+                  "Attach this mesh to a parent part (e.g., stick). Meshes "
+                  "already attached under this one aren't listed, because "
+                  "that would make a loop; set their parent to None first.");
               ImGui::PopID();
             } else {
               ImGui::TextDisabled("N/A");
@@ -5633,6 +5677,7 @@ void drawSettingsWindow() {
               if (ImGui::Checkbox("Override global highlight color",
                                   &useCustom)) {
                 selectedMesh.use_custom_highlight = useCustom;
+                selectedMesh.custom_highlight_window_set = true;
                 if (useCustom) {
                   // Copy current global color as default
                   selectedMesh.custom_highlight_color[0] =
@@ -5641,15 +5686,21 @@ void drawSettingsWindow() {
                       current_window->highlight_color[1];
                   selectedMesh.custom_highlight_color[2] =
                       current_window->highlight_color[2];
+                  selectedMesh.custom_highlight_color[3] =
+                      current_window->highlight_color[3];
                 }
               }
               if (selectedMesh.use_custom_highlight) {
-                ImGui::ColorEdit4("Custom Highlight Color",
-                                  selectedMesh.custom_highlight_color);
+                if (ImGui::ColorEdit4("Custom Highlight Color",
+                                      selectedMesh.custom_highlight_color))
+                  selectedMesh.custom_highlight_window_set = true;
                 if (ImGui::IsItemHovered())
                   DraggableTooltip("Custom Highlight Color");
+                int blendBefore = selectedMesh.custom_highlight_blend_mode;
                 drawHighlightBlendModeCombo(
                     &selectedMesh.custom_highlight_blend_mode, current_window);
+                if (selectedMesh.custom_highlight_blend_mode != blendBefore)
+                  selectedMesh.custom_highlight_window_set = true;
               }
 
               // ---- Dual highlight for axes ----
@@ -5865,7 +5916,10 @@ void drawSettingsWindow() {
                   selectedMesh.position[0] = 0.0f;
                   selectedMesh.position[1] = 0.0f;
                   selectedMesh.position[2] = 0.0f;
-                  if (selectedMesh.parentIndex != touchpadIdx) {
+                  if (selectedMesh.parentIndex != touchpadIdx &&
+                      !wouldCreateCycle(current_window->model,
+                                        selected_mesh,
+                                        touchpadIdx)) {
                     selectedMesh.parentIndex = touchpadIdx;
                   }
                   spdlog::info("Reset touchpoint to origin of touchpad.");
@@ -5879,7 +5933,9 @@ void drawSettingsWindow() {
                   int found = -1;
                   for (int i = 0; i < (int)current_window->model.meshes.size();
                        ++i) {
-                    if (current_window->model.meshes[i].isTouchpad) {
+                    if (current_window->model.meshes[i].isTouchpad &&
+                        !wouldCreateCycle(current_window->model,
+                                          selected_mesh, i)) {
                       found = i;
                       break;
                     }
@@ -8186,6 +8242,12 @@ void SaveImportedModel(controller_window &w) {
     }
     mesh.parentIndex = resolved;
   }
+  // Two parts picked as each other's parent (directly or through a
+  // chain) would form a loop; drop the parent of one so it can't.
+  for (const auto &name : sanitizeParentIndices(w.model))
+    spdlog::warn("Import: mesh '{}' had a looping parent; leaving it "
+                 "unparented.",
+                 name);
 
   // Write info.json
   w.model.path = new_model_path;
@@ -8692,15 +8754,9 @@ static void saveGlobalSettings() {
     // ---- Per-mesh data (highlight override etc.) ----
     json meshes = json::array();
     for (auto &mesh : w->model.meshes) {
-      json m;
-      m["use_custom_highlight"] = mesh.use_custom_highlight;
-      m["custom_highlight_color"] = {mesh.custom_highlight_color[0],
-                                     mesh.custom_highlight_color[1],
-                                     mesh.custom_highlight_color[2]};
-      m["custom_highlight_blend_mode"] = mesh.custom_highlight_blend_mode;
-      // Also store other transform data (already in info.json, but we save
-      // here as well) We'll rely on info.json for transforms, but we need
-      // highlight override saved.
+      // Only meshes this window overrode - see
+      // saveMeshHighlightOverride() (model_persistence.h).
+      json m = saveMeshHighlightOverride(mesh);
       meshes.push_back(m);
     }
     tab["meshes"] = meshes;
@@ -9402,8 +9458,8 @@ static void loadGlobalSettings() {
       w->highlight_color[2] = 0.0f;
       w->highlight_color[3] = 1.0f;
     }
-    // 0 = Add, the default since 1.3.1 (see drawHighlightBlendModeCombo()).
-    w->highlight_blend_mode = tab.value("highlight_blend_mode", 0);
+    // 0 = Add, the default since 1.3.1 (see highlight_blend.h).
+    w->highlight_blend_mode = readHighlightBlendMode(tab, "highlight_blend_mode");
 
     w->gyro_debug_logging = tab.value("gyro_debug_logging", false);
     w->gyro_enabled = tab.value("gyro_enabled", false);
@@ -9417,16 +9473,7 @@ static void loadGlobalSettings() {
       auto &meshArr = tab["meshes"];
       for (size_t i = 0; i < meshArr.size() && i < w->model.meshes.size();
            ++i) {
-        auto &m = meshArr[i];
-        w->model.meshes[i].use_custom_highlight =
-            m.value("use_custom_highlight", false);
-        auto col = m.value("custom_highlight_color",
-                           std::array<float, 3>{1.0f, 0.0f, 0.0f});
-        w->model.meshes[i].custom_highlight_color[0] = col[0];
-        w->model.meshes[i].custom_highlight_color[1] = col[1];
-        w->model.meshes[i].custom_highlight_color[2] = col[2];
-        w->model.meshes[i].custom_highlight_blend_mode =
-            m.value("custom_highlight_blend_mode", 0);
+        applyMeshHighlightOverride(w->model.meshes[i], meshArr[i]);
       }
     }
 

@@ -88,6 +88,13 @@ typedef struct texture_struct {
   // comment just above for why an existing texture loaded from a
   // saved model is entirely unaffected by this default either way.
   bool flipY = false;
+  // Only used when type is the Alpha Mask type (TEXTURE_TYPE_ALPHA_MASK,
+  // model_persistence.h): where the per-pixel opacity is read from.
+  // 0 = brightness (white shows the mesh, black hides it), 1 = inverted
+  // brightness (black shows, white hides - e.g. a baked shadow drawn as
+  // a dark blob on white), 2 = the image's own alpha channel (a PNG
+  // logo with a transparent background). See ALPHA_MASK_* below.
+  int alphaMaskMode = 0;
 } Texture;
 
 enum InputType {
@@ -267,6 +274,14 @@ typedef struct mesh_struct {
   // does for custom_highlight_color.
   bool use_custom_highlight = false;
   int custom_highlight_blend_mode = 0;
+  // True once this window has its own say about the override above
+  // (the user changed it in Highlight Override, or settings.json
+  // already held a window override for this mesh). Only then does
+  // settings.json store it; otherwise the model's info.json value is
+  // used as is, so hand-edits to info.json are not silently undone by
+  // an old "use_custom_highlight": false in settings.json (GitHub #11).
+  // Runtime only, see saveMeshHighlightOverride() (model_persistence.h).
+  bool custom_highlight_window_set = false;
 
   std::string shader_name; // empty => default
 } Mesh;
@@ -455,7 +470,13 @@ void writeJson(Model &m, const std::string &path);
 
 glm::mat4 getModelMatrixWithoutGyro(const Model &m, int meshIdx);
 glm::vec3 getModelWorldPositionWithoutGyro(const Model &m, int meshIdx);
+// True if making meshes[parentIdx] the parent of meshes[childIdx] would
+// form a parent loop (or parentIdx is not a valid mesh). In
+// mesh_hierarchy.cpp.
 bool wouldCreateCycle(const Model &m, int childIdx, int parentIdx);
+// Clears every out-of-range, self or looping parentIndex in m and
+// returns the names of the meshes it un-parented. In mesh_hierarchy.cpp.
+std::vector<std::string> sanitizeParentIndices(Model &m);
 
 int getTouchpadAncestor(const Model &m, int meshIndex);
 

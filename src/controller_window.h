@@ -419,15 +419,10 @@ typedef struct controller_window_struct {
   bool last_joy_button_values[128] = {};
   bool highlight_enabled = false;
   float highlight_color[4] = {1.0f, 0.0f, 0.0f, 1.0f};
-  // 0 = Add (default): the highlight color is added on top of the
-  // underlying texture, so it stays visible underneath and brightens/
-  // tints rather than disappearing. 1 = Replace: at full strength the
-  // highlight color completely replaces the underlying texture, via a
-  // straight mix() - this was the only behavior before Add existed,
-  // and is now the 2nd option rather than the default. See
-  // CalcTexCoords' neighbor, the highlight-combining line in the
-  // fragment shader (shaders.cpp), for where this is actually
-  // applied.
+  // A HighlightBlendMode (highlight_blend.h): 0 = Add (default), 1 =
+  // Replace, 2 = Multiply, 3 = Screen, 4 = Difference, 5 = Exclusion.
+  // Applied in the fragment shader (shaders.cpp, "Combine highlight
+  // with press value").
   int highlight_blend_mode = 0;
   std::map<int, std::array<float, 3>> original_colors;
   GLuint touch_area_vao = 0;
@@ -490,6 +485,21 @@ typedef struct controller_window_struct {
   // instead of silently showing an opaque window when they enable
   // "Transparent Background" on a system that can't do it.
   bool transparency_supported = true;
+  // Offscreen multisampled render target, used on X11 only. Xorg's GLX
+  // never gives a 32-bit (alpha) visual to a multisampled framebuffer
+  // config (see xserver glx/glxdricommon.c), so asking GLFW for both 4x
+  // MSAA and a transparent framebuffer there always got an opaque
+  // window. On X11 the window itself is therefore created without MSAA
+  // (which lets GLFW pick the transparent visual), and anti-aliasing
+  // instead comes from drawing each frame into this multisampled
+  // framebuffer and resolving it into the window's own one. See
+  // createControllerWindow() and drawControllerWindows().
+  bool msaa_offscreen = false;
+  unsigned int msaa_fbo = 0;
+  unsigned int msaa_color_rb = 0;
+  unsigned int msaa_depth_rb = 0;
+  int msaa_width = 0;
+  int msaa_height = 0;
   std::string window_title;
 
 #if defined(_WIN32)

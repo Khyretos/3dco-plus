@@ -154,6 +154,64 @@ add_executable(test_mesh_import_utils
     ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
 )
 target_include_directories(test_mesh_import_utils PRIVATE
+# test_mesh_hierarchy links mesh_hierarchy.cpp (wouldCreateCycle(),
+# sanitizeParentIndices()): model.h only, no GL/assimp/spdlog. Same
+# include needs as test_model_persistence.
+add_executable(test_mesh_hierarchy
+    test_mesh_hierarchy.cpp
+    ${CMAKE_SOURCE_DIR}/src/mesh_hierarchy.cpp
+)
+target_include_directories(test_mesh_hierarchy PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_mesh_hierarchy PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_mesh_hierarchy PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_mesh_hierarchy PRIVATE cxx_std_17)
+
+add_test(NAME mesh_hierarchy COMMAND test_mesh_hierarchy)
+
+# test_highlight_colour: GitHub #11 - highlight colour alpha and the
+# per-mesh override in settings.json (model_persistence.cpp), plus the
+# old-built-in-shader check (shader_upgrade.h, header-only). Same
+# include needs as test_model_persistence.
+add_executable(test_highlight_colour
+    test_highlight_colour.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+)
+target_include_directories(test_highlight_colour PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_highlight_colour PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_highlight_colour PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_highlight_colour PRIVATE cxx_std_17)
+
+add_test(NAME highlight_colour COMMAND test_highlight_colour)
+
+# test_highlight_blend needs highlight_blend.h (header-only),
+# model_persistence.cpp for readHighlightBlendMode() (so the same
+# include dirs as test_model_persistence), and shaders.cpp - plain
+# string constants, no GL calls - so it can check the real fragment
+# shader uses the shared blend function. Reads assets/shaders/ from
+# the source tree (SHADER_ASSETS_DIR) to check the effect shaders and
+# the old-copy upgrade (shader_upgrade.h).
+add_executable(test_highlight_blend
+    test_highlight_blend.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+    ${CMAKE_SOURCE_DIR}/src/shaders.cpp
+)
+target_include_directories(test_highlight_blend PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/include
     ${SDL3_INCLUDE_DIRS}
     ${NLOHMANN_JSON_INCLUDE_DIRS}
@@ -161,6 +219,9 @@ target_include_directories(test_mesh_import_utils PRIVATE
 target_compile_definitions(test_mesh_import_utils PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
     BUNDLED_MODELS_DIR="${CMAKE_SOURCE_DIR}/assets/models")
 target_compile_options(test_mesh_import_utils PRIVATE
+target_compile_definitions(test_highlight_blend PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    SHADER_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets/shaders")
+target_compile_options(test_highlight_blend PRIVATE
     "-iquote${CMAKE_SOURCE_DIR}/src"
     "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
     $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
@@ -168,3 +229,6 @@ target_compile_options(test_mesh_import_utils PRIVATE
 target_compile_features(test_mesh_import_utils PRIVATE cxx_std_17)
 
 add_test(NAME mesh_import_utils COMMAND test_mesh_import_utils)
+target_compile_features(test_highlight_blend PRIVATE cxx_std_17)
+
+add_test(NAME highlight_blend COMMAND test_highlight_blend)

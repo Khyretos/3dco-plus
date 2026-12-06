@@ -110,7 +110,7 @@ void main()
     finalColor = mix(finalColor, outlineColor, outline);
 
     // Apply highlight (button presses, etc.) on top of everything else.
-    finalColor = mix(finalColor, highlight_color.rgb, highlight_value);
+    finalColor = blendHighlight(finalColor, highlight_color.rgb, highlight_value * highlight_color.a);
 
     FragColor = vec4(finalColor, material.alpha);
 }

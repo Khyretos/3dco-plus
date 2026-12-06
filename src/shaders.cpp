@@ -1,5 +1,6 @@
 // shaders.cpp
 #include "shaders.h"
+#include "highlight_blend.h"
 
 const std::string grid_vertex_shader_code =
     "#version 410 core\n"
@@ -142,6 +143,7 @@ const std::string fragment_shader_code =
     "    float rotation;\n"
     "    float flipX;\n"
     "    float flipY;\n"
+    "    int maskMode;\n"
     "};\n"
     "#define MAX_TEXTURES 16\n"
     "uniform Texture textures[MAX_TEXTURES];\n"
@@ -163,7 +165,7 @@ const std::string fragment_shader_code =
     "uniform vec4 highlight_color;\n"
     "uniform float highlight_value;\n"
     "uniform float pressValue;\n"
-    "uniform int highlight_blend_mode;\n" // 0 = Add (default), 1 = Replace
+    HIGHLIGHT_BLEND_GLSL // highlight_blend_mode + blendHighlight()
 
     "\n"
     "vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir);\n"
@@ -178,6 +180,7 @@ const std::string fragment_shader_code =
     "float g_metallic = 0.0;\n"
     "float g_roughness = 0.5;\n"
     "float g_ao = 1.0;\n"
+    "float g_mask = 1.0;\n"
     "\n"
     "void main()\n"
     "{\n"
@@ -210,6 +213,17 @@ const std::string fragment_shader_code =
     "            g_roughness = texture(textures[i].id, mtc).r;\n"
     "        if(textures[i].type == 6)\n"
     "            g_ao = texture(textures[i].id, mtc).r;\n"
+    // Alpha Mask (type 7): per-pixel opacity, multiplied into the final
+    // alpha below. maskMode: 0 = brightness (white shows), 1 = inverted
+    // brightness (black shows - a baked shadow drawn dark on white),
+    // 2 = the image's own alpha channel. Several masks multiply.
+    "        if(textures[i].type == 7){\n"
+    "            vec4 m = texture(textures[i].id, mtc);\n"
+    "            float lum = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
+    "            float v = textures[i].maskMode == 2 ? m.a\n"
+    "                    : (textures[i].maskMode == 1 ? 1.0 - lum : lum);\n"
+    "            g_mask *= clamp(v, 0.0, 1.0);\n"
+    "        }\n"
     "    }\n"
     "    if(g_has_normal_map) norm = g_normal_from_map;\n"
     "\n"
@@ -233,25 +247,15 @@ const std::string fragment_shader_code =
     "    // Combine highlight with press value\n"
     "    float highlightStrength = max(pressValue, highlight_value) * "
     "highlight_color.a;\n"
-    "    vec3 finalColor;\n"
-    "    if (highlight_blend_mode == 1) {\n"
-    "        // Replace (originally the only behavior, now the 2nd option):\n"
-    "        // at full strength the highlight color completely replaces the\n"
-    "        // texture.\n"
-    "        finalColor = mix(result, vec3(highlight_color), "
-    "highlightStrength);\n"
-    "    } else {\n"
-    "        // Add (default): highlight brightens/tints the existing\n"
-    "        // texture rather than replacing it, so the underlying detail\n"
-    "        // stays visible even at full strength. Clamped to 1.0 rather\n"
-    "        // than left to clip on its own further down the pipeline, so a\n"
-    "        // bright highlight color on an already-bright texture\n"
-    "        // saturates to white predictably instead of an undefined\n"
-    "        // over-1.0 value.\n"
-    "        finalColor = min(result + vec3(highlight_color) * "
-    "highlightStrength, vec3(1.0));\n"
-    "    }\n"
-    "    FragColor = vec4(finalColor, material.alpha);\n"
+    "    // Highlight Blend Mode (Add, Replace, Multiply, ...): see\n"
+    "    // HIGHLIGHT_BLEND_GLSL in highlight_blend.h.\n"
+    "    vec3 finalColor = blendHighlight(result, vec3(highlight_color),\n"
+    "        highlightStrength);\n"
+    "    float outAlpha = material.alpha * g_mask;\n"
+    // Fully see-through pixels are dropped outright rather than blended
+    // at zero - so they never write depth or touch the framebuffer.
+    "    if(outAlpha < 0.004) discard;\n"
+    "    FragColor = vec4(finalColor, outAlpha);\n"
     "}\n"
     "\n"
     "vec2 CalcTexCoords(Texture t, vec2 inTexCoords){\n"

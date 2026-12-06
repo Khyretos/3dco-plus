@@ -212,3 +212,48 @@ TEST_CASE("selectEffectiveTextures: an empty mesh texture list with custom "
                                         16);
   CHECK(result.empty());
 }
+
+// ---- Alpha Mask texture type (Forgejo #6) ----
+
+TEST_CASE("readTextureFields: alphaMaskMode and type round-trip") {
+  Texture t;
+  readTextureFields(t, json::parse(
+                           R"({"name": "shadow.png", "type": 7,
+                               "alphaMaskMode": 1, "flipY": true})"));
+  CHECK(t.name == "shadow.png");
+  CHECK(t.type == TEXTURE_TYPE_ALPHA_MASK);
+  CHECK(t.alphaMaskMode == ALPHA_MASK_INVERTED);
+  CHECK(t.flipY == true);
+}
+
+TEST_CASE("readTextureFields: models saved before Alpha Mask existed load "
+          "with the default mask mode") {
+  Texture t;
+  t.alphaMaskMode = ALPHA_MASK_ALPHA_CHANNEL; // stale value must be reset
+  readTextureFields(t, json::parse(R"({"type": 2})"));
+  CHECK(t.type == 2);
+  CHECK(t.alphaMaskMode == ALPHA_MASK_BRIGHTNESS);
+}
+
+TEST_CASE("readTextureFields: unknown type / mask mode from a newer version "
+          "fall back to safe values") {
+  Texture t;
+  readTextureFields(t, json::parse(R"({"type": 42, "alphaMaskMode": 9})"));
+  CHECK(t.type == 0);
+  CHECK(t.alphaMaskMode == ALPHA_MASK_BRIGHTNESS);
+}
+
+TEST_CASE("meshIsTranslucent: opaque unless alpha < 1 or an Alpha Mask is "
+          "in the textures actually drawn") {
+  Texture diffuse;
+  diffuse.type = 0;
+  Texture mask;
+  mask.type = TEXTURE_TYPE_ALPHA_MASK;
+  std::vector<const Texture *> none;
+  std::vector<const Texture *> onlyDiffuse{&diffuse};
+  std::vector<const Texture *> withMask{&diffuse, &mask};
+  CHECK_FALSE(meshIsTranslucent(1.0f, none));
+  CHECK_FALSE(meshIsTranslucent(1.0f, onlyDiffuse));
+  CHECK(meshIsTranslucent(0.5f, onlyDiffuse));
+  CHECK(meshIsTranslucent(1.0f, withMask));
+}
