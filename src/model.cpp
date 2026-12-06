@@ -726,38 +726,11 @@ void readInfoJson(Model &m, const std::string &path) {
     loadOneGlobalTexture(data["global_texture"]);
   }
 
-  // ---- Sanitize parentIndex (unchanged, but needed) ----
-  for (size_t i = 0; i < m.meshes.size(); ++i) {
-    int p = m.meshes[i].parentIndex;
-    if (p == -1)
-      continue;
-    if (p < 0 || p >= (int)m.meshes.size() || p == (int)i) {
-      spdlog::warn(
-          "Mesh '{}' had an invalid parent index {} in {}; clearing it.",
-          m.meshes[i].name, p, path);
-      m.meshes[i].parentIndex = -1;
-      continue;
-    }
-  }
-  // Cycle detection
-  for (size_t i = 0; i < m.meshes.size(); ++i) {
-    std::vector<bool> visited(m.meshes.size(), false);
-    int current = (int)i;
-    visited[current] = true;
-    int next = m.meshes[current].parentIndex;
-    while (next != -1) {
-      if (next < 0 || next >= (int)m.meshes.size() || visited[next]) {
-        spdlog::warn(
-            "Mesh '{}' had a cyclic parent chain in {}; clearing its parent.",
-            m.meshes[i].name, path);
-        m.meshes[i].parentIndex = -1;
-        break;
-      }
-      visited[next] = true;
-      current = next;
-      next = m.meshes[current].parentIndex;
-    }
-  }
+  // ---- Sanitize parentIndex: bad indices and loops ----
+  for (const auto &name : sanitizeParentIndices(m))
+    spdlog::warn("Mesh '{}' had an invalid or looping parent in {}; "
+                 "clearing it.",
+                 name, path);
 }
 
 // ------------------------------------------------------------------
@@ -1759,31 +1732,49 @@ glm::mat4 computeMeshTransform(const Model &m, int meshIndex,
   return model;
 }
 
-glm::mat4 getMeshFinalMatrix(const Model &m, int idx, const glm::mat4 &parent) {
-  if (idx < 0 || idx >= (int)m.meshes.size()) {
+// Walks up the parent chain with a step limit. A parent loop (from an
+// older save, an import, or an edit that slipped past
+// wouldCreateCycle()) used to recurse forever here and crash the app
+// with a stack overflow; now the walk stops after meshes.size() steps
+// and the mesh is drawn as if the loop wasn't there.
+static glm::mat4 meshMatrixChain(const Model &m, int idx,
+                                 const glm::mat4 &root) {
+  const int count = (int)m.meshes.size();
+  if (idx < 0 || idx >= count) {
     spdlog::warn("getMeshFinalMatrix: invalid idx {}", idx);
     return glm::mat4(1.0f);
   }
-  const Mesh &mesh = m.meshes[idx];
-  int parentIdx = mesh.parentIndex;
-  if (parentIdx != -1) {
-    // Additional bounds check for parent
-    if (parentIdx < 0 || parentIdx >= (int)m.meshes.size()) {
-      spdlog::warn("Mesh '{}' has out‑of‑range parent index {} – clearing it.",
-                   mesh.name, parentIdx);
-      // Fix the mesh data (we can't modify const m, but we can log and treat as
-      // -1)
-      parentIdx = -1;
+  // Collect the chain child -> ... -> top ancestor.
+  std::vector<int> chain;
+  int current = idx;
+  while (current != -1) {
+    if (current < 0 || current >= count) {
+      spdlog::warn("Mesh '{}' has an out-of-range parent index {}; "
+                   "ignoring it.",
+                   m.meshes[chain.back()].name, current);
+      break;
     }
-    if (parentIdx != -1) {
-      glm::mat4 parentMat = getMeshFinalMatrix(m, parentIdx, parent);
-      return computeMeshTransform(m, idx, parentMat);
-    } else {
-      return computeMeshTransform(m, idx, parent);
+    if ((int)chain.size() >= count) {
+      static bool warned = false;
+      if (!warned) {
+        warned = true;
+        spdlog::warn("Mesh '{}' is in a parent loop; ignoring the loop.",
+                     m.meshes[idx].name);
+      }
+      break;
     }
-  } else {
-    return computeMeshTransform(m, idx, parent);
+    chain.push_back(current);
+    current = m.meshes[current].parentIndex;
   }
+  // Apply transforms from the top ancestor down to idx.
+  glm::mat4 mat = root;
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    mat = computeMeshTransform(m, *it, mat);
+  return mat;
+}
+
+glm::mat4 getMeshFinalMatrix(const Model &m, int idx, const glm::mat4 &parent) {
+  return meshMatrixChain(m, idx, parent);
 }
 
 void drawModel(Model &m, GLuint shader, int highlight_mesh_index,
@@ -2040,14 +2031,9 @@ bool isAnalogTravelMesh(const Mesh &mesh) {
 glm::mat4 getModelMatrixWithoutGyro(const Model &m, int meshIdx) {
   if (meshIdx < 0 || meshIdx >= (int)m.meshes.size())
     return glm::mat4(1.0f);
-  const Mesh &mesh = m.meshes[meshIdx];
-  if (mesh.parentIndex != -1) {
-    glm::mat4 parentMat = getModelMatrixWithoutGyro(m, mesh.parentIndex);
-    return computeMeshTransform(m, meshIdx, parentMat);
-  } else {
-    // Root: use identity instead of m.motion_matrix
-    return computeMeshTransform(m, meshIdx, glm::mat4(1.0f));
-  }
+  // Root uses identity instead of m.motion_matrix. Same loop-safe walk
+  // as getMeshFinalMatrix().
+  return meshMatrixChain(m, meshIdx, glm::mat4(1.0f));
 }
 
 // Compute the world position of a mesh, ignoring gyro
@@ -2056,17 +2042,4 @@ glm::vec3 getModelWorldPositionWithoutGyro(const Model &m, int meshIdx) {
   return glm::vec3(worldMat[3]);
 }
 
-bool wouldCreateCycle(const Model &m, int childIdx, int parentIdx) {
-  if (childIdx < 0 || childIdx >= (int)m.meshes.size())
-    return false;
-  if (parentIdx < 0)
-    return false; // no parent, so no cycle
-  int current = childIdx;
-  while (current != -1) {
-    if (current == parentIdx)
-      return true;
-    const Mesh &mesh = m.meshes[current];
-    current = mesh.parentIndex;
-  }
-  return false;
-}
+// wouldCreateCycle() lives in mesh_hierarchy.cpp.

@@ -450,7 +450,13 @@ void writeJson(Model &m, const std::string &path);
 
 glm::mat4 getModelMatrixWithoutGyro(const Model &m, int meshIdx);
 glm::vec3 getModelWorldPositionWithoutGyro(const Model &m, int meshIdx);
+// True if making meshes[parentIdx] the parent of meshes[childIdx] would
+// form a parent loop (or parentIdx is not a valid mesh). In
+// mesh_hierarchy.cpp.
 bool wouldCreateCycle(const Model &m, int childIdx, int parentIdx);
+// Clears every out-of-range, self or looping parentIndex in m and
+// returns the names of the meshes it un-parented. In mesh_hierarchy.cpp.
+std::vector<std::string> sanitizeParentIndices(Model &m);
 
 int getTouchpadAncestor(const Model &m, int meshIndex);
 
