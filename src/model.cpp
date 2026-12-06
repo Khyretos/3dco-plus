@@ -364,8 +364,11 @@ void readInfoJson(Model &m, const std::string &path) {
     getFloat3(p, "pivot_offset", mesh.pivot_offset);
     getFloat3(p, "rotation", mesh.rotation);
     getFloat3(p, "travel_rotation", mesh.travel_rotation);
-    getFloat3(p, "highlight_color_positive", mesh.highlight_color_positive);
-    getFloat3(p, "highlight_color_negative", mesh.highlight_color_negative);
+    // RGBA (or RGB, alpha 1) - getFloat3 used to drop the alpha here.
+    readHighlightColor(p, "highlight_color_positive",
+                       mesh.highlight_color_positive);
+    readHighlightColor(p, "highlight_color_negative",
+                       mesh.highlight_color_negative);
 
     // Scalar floats
     if (p.contains("trigger_max"))
@@ -379,20 +382,14 @@ void readInfoJson(Model &m, const std::string &path) {
     if (p.contains("axis_deadzone"))
       mesh.axis_deadzone = p["axis_deadzone"].get<float>();
 
-    // custom_highlight_color is a 4-element array, handle separately
-    if (p.contains("custom_highlight_color")) {
-      try {
-        auto arr = p["custom_highlight_color"].get<std::array<float, 4>>();
-        mesh.custom_highlight_color[0] = arr[0];
-        mesh.custom_highlight_color[1] = arr[1];
-        mesh.custom_highlight_color[2] = arr[2];
-        mesh.custom_highlight_color[3] = arr[3];
-      } catch (...) {
-        spdlog::warn(
-            "Invalid custom_highlight_color array in {} – using defaults.",
-            path);
-      }
-    }
+    // custom_highlight_color: [r,g,b,a], or [r,g,b] with alpha 1 (an
+    // RGB array used to be rejected outright, GitHub #11).
+    if (p.contains("custom_highlight_color") &&
+        !readHighlightColor(p, "custom_highlight_color",
+                            mesh.custom_highlight_color))
+      spdlog::warn(
+          "Invalid custom_highlight_color array in {} – using defaults.",
+          path);
 
     // Integers / booleans
     if (p.contains("parent"))
