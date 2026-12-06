@@ -19,6 +19,7 @@ struct ImGuiContext;
 #include <vector>
 
 #include "input_history_types.h"
+#include "glow.h"
 #include "model.h"
 #include "shortcut_logic.h"
 #include <GLFW/glfw3.h>
@@ -426,6 +427,11 @@ typedef struct controller_window_struct {
   // fragment shader (shaders.cpp), for where this is actually
   // applied.
   int highlight_blend_mode = 0;
+  // Optional glow (bloom) around highlights and emission textures -
+  // see glow.h. Settings are saved per window; the renderer holds this
+  // window's own GL buffers.
+  GlowSettings glow;
+  GlowRenderer glow_renderer;
   std::map<int, std::array<float, 3>> original_colors;
   GLuint touch_area_vao = 0;
   GLuint touch_area_vbo = 0;

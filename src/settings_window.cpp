@@ -4084,6 +4084,10 @@ void drawSettingsWindow() {
                 "generated noise.");
           }
 
+          // ---- Glow effect ----
+          ImGui::NewLine();
+          drawGlowSettingsUI(current_window->glow);
+
           // ---- Logging toggle ----
           ImGui::NewLine();
           ImGui::Checkbox("Log Controller/Joystick", &g_log_controller);
@@ -8193,6 +8197,7 @@ static void saveGlobalSettings() {
     tab["scroll_to_resize"] = w->scroll_to_resize;
     tab["grid"] = w->grid;
     tab["wireframe"] = w->wireframe;
+    tab["glow"] = glowSettingsToJson(w->glow);
     tab["transparent_bg"] = w->transparent_bg;
     tab["click_through"] = w->click_through;
     tab["click_through_shortcut"] = w->click_through_shortcut;
@@ -8982,6 +8987,8 @@ static void loadGlobalSettings() {
     w->scroll_to_resize = tab.value("scroll_to_resize", false);
     w->grid = tab.value("grid", false);
     w->wireframe = tab.value("wireframe", false);
+    // Missing (older settings.json) or malformed -> defaults (off).
+    w->glow = glowSettingsFromJson(tab.value("glow", nlohmann::json::object()));
 
     // Borderless controls GLFW_DECORATED on the GLFW window - on Windows
     // that's now always hidden behind the layered companion window (see
