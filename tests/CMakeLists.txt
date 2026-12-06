@@ -254,3 +254,27 @@ target_compile_options(test_highlight_blend PRIVATE
 target_compile_features(test_highlight_blend PRIVATE cxx_std_17)
 
 add_test(NAME highlight_blend COMMAND test_highlight_blend)
+
+# test_glow_logic needs glow_logic.cpp plus model_persistence.cpp
+# (selectEffectiveTextures()) - same include setup as
+# test_model_persistence above, for the same reasons (model.h pulls in
+# glad/glm/SDL3/json headers).
+add_executable(test_glow_logic
+    test_glow_logic.cpp
+    ${CMAKE_SOURCE_DIR}/src/glow_logic.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+)
+target_include_directories(test_glow_logic PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_glow_logic PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_glow_logic PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_glow_logic PRIVATE cxx_std_17)
+
+add_test(NAME glow_logic COMMAND test_glow_logic)

@@ -4984,6 +4984,8 @@ void drawControllerWindows() {
       drawModel(w.model, w.shader, highlight, globalHighlight, w.view_matrix,
                 w.projection_matrix, camPos, w.global_shader_name,
                 w.highlight_blend_mode);
+      renderGlow(w.glow_renderer, w.glow, w.model, globalHighlight,
+                 w.view_matrix, w.projection_matrix, width, height);
 
       // ---- Draw Pivot Circle, Axis, and Text Overlay (always on top) ----
       // Disable depth test so they appear on top
@@ -5333,6 +5335,7 @@ static void releaseControllerWindowResources(controller_window &w) {
   for (GLuint p : programs)
     if (p)
       glDeleteProgram(p);
+  destroyGlowRenderer(w.glow_renderer);
 
   auto delBuf = [](GLuint &id) {
     if (id) {
