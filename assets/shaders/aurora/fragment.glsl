@@ -99,7 +99,7 @@ void main()
     float diff = max(dot(norm, -lightDir), 0.0);
     aurora *= (0.75 + 0.25 * diff);
 
-    aurora = mix(aurora, highlight_color.rgb, highlight_value);
+    aurora = blendHighlight(aurora, highlight_color.rgb, highlight_value * highlight_color.a);
 
     FragColor = vec4(aurora, material.alpha);
 }

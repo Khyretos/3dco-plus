@@ -1,3 +1,4 @@
+#include "highlight_blend.h"
 #include "model_persistence.h"
 
 using json = nlohmann::json;
@@ -73,6 +74,53 @@ selectEffectiveTextures(bool useCustomTextures,
   return effectiveTextures;
 }
 
+bool readHighlightColor(const json &obj, const char *key, float dest[4]) {
+  if (!obj.is_object() || !obj.contains(key))
+    return false;
+  const json &arr = obj[key];
+  if (!arr.is_array() || (arr.size() != 3 && arr.size() != 4))
+    return false;
+  for (const json &v : arr)
+    if (!v.is_number())
+      return false;
+  for (size_t i = 0; i < 3; ++i)
+    dest[i] = arr[i].get<float>();
+  dest[3] = arr.size() == 4 ? arr[3].get<float>() : 1.0f;
+  return true;
+}
+
+json saveMeshHighlightOverride(const Mesh &mesh) {
+  if (!mesh.custom_highlight_window_set)
+    return json::object();
+  json m;
+  m["name"] = mesh.name;
+  m["window_override"] = true;
+  m["use_custom_highlight"] = mesh.use_custom_highlight;
+  m["custom_highlight_color"] = {
+      mesh.custom_highlight_color[0], mesh.custom_highlight_color[1],
+      mesh.custom_highlight_color[2], mesh.custom_highlight_color[3]};
+  m["custom_highlight_blend_mode"] = mesh.custom_highlight_blend_mode;
+  return m;
+}
+
+void applyMeshHighlightOverride(Mesh &mesh, const json &entry) {
+  if (!entry.is_object())
+    return;
+  if (entry.contains("name") && entry["name"].is_string() &&
+      entry["name"].get<std::string>() != mesh.name)
+    return;
+  bool isNew = entry.value("window_override", false);
+  bool on = entry.value("use_custom_highlight", false);
+  if (!isNew && !on)
+    return;
+  mesh.use_custom_highlight = on;
+  readHighlightColor(entry, "custom_highlight_color",
+                     mesh.custom_highlight_color);
+  mesh.custom_highlight_blend_mode =
+      readHighlightBlendMode(entry, "custom_highlight_blend_mode");
+  mesh.custom_highlight_window_set = true;
+}
+
 void readTextureFields(Texture &t, const json &j) {
   t.name = j.value("name", "");
   t.type = j.value("type", 0);
@@ -105,4 +153,13 @@ bool meshIsTranslucent(float materialAlpha,
     if (t && t->type == TEXTURE_TYPE_ALPHA_MASK)
       return true;
   return false;
+}
+
+int readHighlightBlendMode(const nlohmann::json &obj, const char *key) {
+  if (!obj.is_object() || !obj.contains(key))
+    return HighlightBlend_Add;
+  const auto &v = obj[key];
+  if (!v.is_number_integer())
+    return HighlightBlend_Add;
+  return sanitizeHighlightBlendMode(v.get<int>());
 }

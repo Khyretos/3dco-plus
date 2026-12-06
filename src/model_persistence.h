@@ -66,6 +66,29 @@ selectEffectiveTextures(bool useCustomTextures,
                         const std::vector<Texture> *globalTextures,
                         size_t maxTextures);
 
+// Reads a highlight colour stored as [r, g, b] (alpha = 1) or
+// [r, g, b, a]. Older settings.json files and hand-written info.json
+// files only have three numbers; dropping the alpha (or rejecting the
+// whole colour) was part of GitHub #11. Returns false and leaves dest
+// untouched when the key is missing or is not a 3/4-number array.
+bool readHighlightColor(const nlohmann::json &obj, const char *key,
+                        float dest[4]);
+
+// The per-mesh highlight override as settings.json stores it, one
+// entry per mesh, by index. A mesh the window never overrode
+// (custom_highlight_window_set false) gets an empty object, so the
+// model's info.json stays in charge of it.
+nlohmann::json saveMeshHighlightOverride(const Mesh &mesh);
+
+// Applies one settings.json entry written by saveMeshHighlightOverride()
+// (or by an older version, which wrote every mesh with only RGB).
+// - Entry names a different mesh: ignored.
+// - New entry ("window_override": true): applied in full, alpha too.
+// - Old entry: applied only when it turns the override on. An old
+//   "use_custom_highlight": false was written for every mesh by
+//   default, so it must not switch off an override set in info.json.
+void applyMeshHighlightOverride(Mesh &mesh, const nlohmann::json &entry);
+
 // Texture "type" values, matching the Type combo in
 // settings_window.cpp's drawTextureEditor() and the shader's own
 // textures[i].type checks (shaders.cpp). Only the one this file's
@@ -97,5 +120,14 @@ void readTextureFields(Texture &t, const nlohmann::json &j);
 // plane, a floating logo) never hides what is behind it.
 bool meshIsTranslucent(float materialAlpha,
                        const std::vector<const Texture *> &effectiveTextures);
+
+// Reads a saved highlight blend mode (highlight_blend.h) from obj[key]:
+// the per-mesh "custom_highlight_blend_mode" in a model's info.json and
+// in settings.json, and the global "highlight_blend_mode" in
+// settings.json. Missing, not a number, or a mode this build doesn't
+// know -> Add (0), the default. Always returns a value to assign, never
+// "leave whatever was there", for the same reuse reason as
+// loadModelMetadata() above.
+int readHighlightBlendMode(const nlohmann::json &obj, const char *key);
 
 #endif // MODEL_PERSISTENCE_H
