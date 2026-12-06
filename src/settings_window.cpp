@@ -2546,29 +2546,29 @@ void createSettingsWindow() {
                                  g_settings_iconified = iconified == GLFW_TRUE;
                                });
 
-  texture_dialog.SetWindowSize(400, 300);
+  texture_dialog.SetWindowSize(640, 420);
   texture_dialog.SetTitle("Select Texture File");
   texture_dialog.SetTypeFilters({".png", ".jpg"});
 
-  global_texture_dialog.SetWindowSize(400, 300);
+  global_texture_dialog.SetWindowSize(640, 420);
   global_texture_dialog.SetTitle("Select Global Texture File");
   global_texture_dialog.SetTypeFilters({".png", ".jpg"});
 
-  model_dialog.SetWindowSize(400, 300);
+  model_dialog.SetWindowSize(640, 420);
   model_dialog.SetTitle("Select Model File");
   model_dialog.SetTypeFilters(
       {".obj", ".fbx", ".gltf", ".glb", ".blend", ".dae", ".stl"});
 
-  import_model_dialog.SetWindowSize(400, 300);
+  import_model_dialog.SetWindowSize(640, 420);
   import_model_dialog.SetTitle("Import 3D Model");
   import_model_dialog.SetTypeFilters(
       {".obj", ".fbx", ".gltf", ".glb", ".blend", ".dae", ".stl"});
 
-  shader_resource_dialog.SetWindowSize(400, 300);
+  shader_resource_dialog.SetWindowSize(640, 420);
   shader_resource_dialog.SetTitle("Add Shader Resource (Channel Texture)");
   shader_resource_dialog.SetTypeFilters({".png", ".jpg", ".jpeg"});
 
-  glyph_mapping_image_dialog.SetWindowSize(400, 300);
+  glyph_mapping_image_dialog.SetWindowSize(640, 420);
   glyph_mapping_image_dialog.SetTitle("Select Glyph Image");
   glyph_mapping_image_dialog.SetTypeFilters({".png", ".jpg", ".jpeg", ".bmp"});
 }

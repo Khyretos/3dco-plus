@@ -145,3 +145,17 @@ target_compile_options(test_version_utils PRIVATE
 target_compile_features(test_version_utils PRIVATE cxx_std_17)
 
 add_test(NAME version_utils COMMAND test_version_utils)
+
+# test_path_input: the file dialogs' editable address bar
+# (src/path_input.h, header-only, standard library only).
+add_executable(test_path_input
+    test_path_input.cpp
+)
+target_compile_definitions(test_path_input PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_path_input PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+)
+target_compile_features(test_path_input PRIVATE cxx_std_17)
+
+add_test(NAME path_input COMMAND test_path_input)
