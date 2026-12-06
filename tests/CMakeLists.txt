@@ -146,6 +146,42 @@ target_compile_features(test_version_utils PRIVATE cxx_std_17)
 
 add_test(NAME version_utils COMMAND test_version_utils)
 
+# test_path_input: the file dialogs' editable address bar
+# (src/path_input.h, header-only, standard library only).
+add_executable(test_path_input
+    test_path_input.cpp
+)
+target_compile_definitions(test_path_input PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_path_input PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+)
+target_compile_features(test_path_input PRIVATE cxx_std_17)
+
+add_test(NAME path_input COMMAND test_path_input)
+
+# test_file_browser: drives the real file dialog (imfilebrowser.h)
+# through Dear ImGui with no window or renderer - types and pastes into
+# its address bar and presses Enter. Needs ImGui's core sources only.
+add_executable(test_file_browser
+    test_file_browser.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/imgui/imgui.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/imgui/imgui_draw.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/imgui/imgui_tables.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/imgui/imgui_widgets.cpp
+)
+target_compile_definitions(test_file_browser PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_file_browser PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/imgui"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+)
+target_compile_features(test_file_browser PRIVATE cxx_std_17)
+if(WIN32)
+    target_link_libraries(test_file_browser PRIVATE imm32) # ImGui's Win32 IME/clipboard defaults
+endif()
+
+add_test(NAME file_browser COMMAND test_file_browser)
 # test_mesh_hierarchy links mesh_hierarchy.cpp (wouldCreateCycle(),
 # sanitizeParentIndices()): model.h only, no GL/assimp/spdlog. Same
 # include needs as test_model_persistence.

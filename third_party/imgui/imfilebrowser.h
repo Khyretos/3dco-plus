@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 #include "imgui.h"
+#include "path_input.h"
 
 #ifndef IMGUI_VERSION
 #error "include imgui.h before this header"
@@ -132,6 +133,14 @@ private:
 
   bool IsExtensionMatched(const std::filesystem::path &extension) const;
 
+  // true when the extension is in any of the type filters (not only
+  // the one picked in the combo), case ignored
+  bool IsExtensionInAnyFilter(const std::filesystem::path &extension) const;
+
+  // address bar: go to a typed or pasted folder, or pick a typed file
+  // (false, with a status message, when the path can't be used)
+  bool GoToTypedPath(const std::string &typed);
+
 #ifdef _WIN32
   static std::uint32_t GetDrivesBitMask();
 #endif
@@ -177,6 +186,12 @@ private:
   std::string openNewDirLabel_;
   std::unique_ptr<std::array<char, INPUT_NAME_BUF_SIZE>> newDirNameBuf_;
 
+  // editable address bar
+  static constexpr size_t PATH_BUF_SIZE = 4096;
+  std::unique_ptr<std::array<char, PATH_BUF_SIZE>> pathBuf_;
+  std::filesystem::path pathBufPwd_; // pwd_ the text was last filled from
+  bool pathBufActive_ = false;
+
 #ifdef _WIN32
   uint32_t drives_;
 #endif
@@ -187,7 +202,9 @@ inline ImGui::FileBrowser::FileBrowser(ImGuiFileBrowserFlags flags)
     : width_(700), height_(450), posX_(0), posY_(0), flags_(flags),
       openFlag_(false), closeFlag_(false), isOpened_(false), ok_(false),
       posIsSet_(false),
-      inputNameBuf_(std::make_unique<std::array<char, INPUT_NAME_BUF_SIZE>>()) {
+      inputNameBuf_(std::make_unique<std::array<char, INPUT_NAME_BUF_SIZE>>()),
+      pathBuf_(std::make_unique<std::array<char, PATH_BUF_SIZE>>()) {
+  pathBuf_->front() = '\0';
   if (flags_ & ImGuiFileBrowserFlags_CreateNewDir) {
     newDirNameBuf_ = std::make_unique<std::array<char, INPUT_NAME_BUF_SIZE>>();
   }
@@ -240,6 +257,9 @@ ImGui::FileBrowser::operator=(const FileBrowser &copyFrom) {
   fileRecords_ = copyFrom.fileRecords_;
 
   *inputNameBuf_ = *copyFrom.inputNameBuf_;
+  *pathBuf_ = *copyFrom.pathBuf_;
+  pathBufPwd_.clear();
+  pathBufActive_ = false;
 
   openNewDirLabel_ = copyFrom.openNewDirLabel_;
   if (flags_ & ImGuiFileBrowserFlags_CreateNewDir) {
@@ -277,6 +297,8 @@ inline void ImGui::FileBrowser::SetTitle(std::string title) {
 inline void ImGui::FileBrowser::Open() {
   ClearSelected();
   UpdateFileRecords();
+  pathBufPwd_.clear();
+  pathBufActive_ = false;
   statusStr_ = std::string();
   openFlag_ = true;
   closeFlag_ = false;
@@ -365,49 +387,23 @@ inline void ImGui::FileBrowser::Display() {
   SameLine();
 #endif
 
-  int secIdx = 0, newPwdLastSecIdx = -1;
-  for (const auto &sec : pwd_) {
-#ifdef _WIN32
-    if (secIdx == 1) {
-      ++secIdx;
-      continue;
+  // Up one folder.
+  if (SmallButton("Up")) {
+    if (pwd_.has_relative_path()) {
+      SetPwd(pwd_.parent_path());
     }
-#endif
-
-    PushID(secIdx);
-    if (secIdx > 0) {
-      SameLine();
-    }
-    if (SmallButton(u8StrToStr(sec.u8string()).c_str())) {
-      newPwdLastSecIdx = secIdx;
-    }
-    PopID();
-
-    ++secIdx;
   }
-
-  if (newPwdLastSecIdx >= 0) {
-    int i = 0;
-    std::filesystem::path newPwd;
-    for (const auto &sec : pwd_) {
-      if (i++ > newPwdLastSecIdx) {
-        break;
-      }
-      newPwd /= sec;
-    }
-
-#ifdef _WIN32
-    if (newPwdLastSecIdx == 0) {
-      newPwd /= "\\";
-    }
-#endif
-
-    SetPwd(newPwd);
+  if (IsItemHovered()) {
+    SetTooltip("Go up one folder");
   }
 
   SameLine();
 
-  if (SmallButton("*")) {
+  bool refresh = SmallButton("Refresh");
+  if (IsItemHovered()) {
+    SetTooltip("Read this folder again");
+  }
+  if (refresh) {
     UpdateFileRecords();
 
     std::set<std::filesystem::path> newSelectedFilenames;
@@ -448,6 +444,41 @@ inline void ImGui::FileBrowser::Display() {
               "failed to create " + std::string(newDirNameBuf_->data());
         }
       }
+    }
+  }
+
+  // Editable address bar: type or paste a folder and press Enter to
+  // go there, or a whole file path to pick that file. See
+  // src/path_input.h for the pasted forms it understands.
+  {
+    if (!pathBufActive_ && pathBufPwd_ != pwd_) {
+      std::string cur = path_input::toUtf8(pwd_);
+      std::size_t n = (std::min)(cur.size(), pathBuf_->size() - 1);
+      std::memcpy(pathBuf_->data(), cur.data(), n);
+      (*pathBuf_)[n] = '\0';
+      pathBufPwd_ = pwd_;
+    }
+
+    SameLine();
+    PushItemWidth(-1);
+    bool entered = InputText("##address_bar", pathBuf_->data(),
+                             pathBuf_->size(),
+                             ImGuiInputTextFlags_EnterReturnsTrue |
+                                 ImGuiInputTextFlags_AutoSelectAll);
+    PopItemWidth();
+    pathBufActive_ = IsItemActive();
+    bool deactivated = IsItemDeactivated();
+    if (IsItemHovered() && !pathBufActive_) {
+      SetTooltip("Type or paste a folder or file path, then press Enter");
+    }
+
+    if (entered) {
+      pathBufActive_ = false;
+      if (GoToTypedPath(pathBuf_->data())) {
+        pathBufPwd_.clear(); // show the (new) folder again
+      } // else keep the typed text so a typo can be fixed
+    } else if (deactivated) {
+      pathBufPwd_.clear(); // clicked away: drop the half-typed text
     }
   }
 
@@ -796,6 +827,73 @@ inline bool ImGui::FileBrowser::IsExtensionMatched(
 
   // regular filter
   return extension == typeFilters_[typeFilterIndex_];
+}
+
+inline bool ImGui::FileBrowser::IsExtensionInAnyFilter(
+    const std::filesystem::path &extension) const {
+  if (typeFilters_.empty()) {
+    return true;
+  }
+  const std::string ext = ToLower(path_input::toUtf8(extension));
+  for (const auto &f : typeFilters_) {
+    if (f == std::string_view(".*") || ToLower(f) == ext) {
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool ImGui::FileBrowser::GoToTypedPath(const std::string &typed) {
+  if (path_input::clean(typed).empty()) {
+    return true; // nothing typed: just show the current folder again
+  }
+  const std::filesystem::path target =
+      path_input::resolve(typed, pwd_, path_input::homeDir());
+  const std::string shown = path_input::toUtf8(target);
+
+  std::error_code ec;
+  const auto st = std::filesystem::status(target, ec);
+  if (ec || !std::filesystem::exists(st)) {
+    statusStr_ = "Not found: " + shown;
+    return false;
+  }
+
+  if (std::filesystem::is_directory(st)) {
+    // Check the folder can be listed before switching to it: SetPwd
+    // jumps back to the working directory when listing fails.
+    std::filesystem::directory_iterator probe(target, ec);
+    if (ec) {
+      statusStr_ = "Can't open folder: " + shown;
+      return false;
+    }
+    if (!SetPwd(target)) {
+      return false;
+    }
+    statusStr_.clear();
+    return true;
+  }
+
+  // A file: go to its folder, and pick it when the dialog picks files
+  // of this type.
+  std::filesystem::directory_iterator probe(target.parent_path(), ec);
+  if (ec || !SetPwd(target.parent_path())) {
+    statusStr_ = "Can't open folder: " +
+                 path_input::toUtf8(target.parent_path());
+    return false;
+  }
+  statusStr_.clear();
+  if (flags_ & ImGuiFileBrowserFlags_SelectDirectory) {
+    return true;
+  }
+  if (!IsExtensionInAnyFilter(target.extension())) {
+    statusStr_ = "Not a supported file type: " +
+                 path_input::toUtf8(target.filename());
+    return true; // now in the file's folder; show that
+  }
+  selectedFilenames_ = {target.filename()};
+  ok_ = true;
+  CloseCurrentPopup();
+  return true;
 }
 
 #if defined(__cpp_lib_char8_t)
