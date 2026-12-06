@@ -7,6 +7,11 @@
 
 namespace {
 
+// Texture types - see the Texture type list in model.h and the
+// matching branches of the default fragment shader (shaders.cpp).
+constexpr int kEmissionType = 2;
+constexpr int kAlphaMaskType = 7;
+
 // ---- Shaders --------------------------------------------------------
 
 // Same vertex layout and transforms as the default model shader
@@ -32,19 +37,23 @@ const char *kMeshFS = R"(#version 330 core
 in vec2 TexCoords;
 out vec4 FragColor;
 uniform vec3 glowColor;
-// Four separate samplers rather than an array: GLSL 3.30 only allows
+uniform float materialAlpha;
+// Up to four texture slots, each an emission texture (kind 0) or an
+// Alpha Mask (kind 1, maskMode as in the default shader). Four
+// separate samplers rather than an array: GLSL 3.30 only allows
 // constant indices into sampler arrays, and some drivers reject a loop
 // index there.
-uniform int numEmission;
-uniform sampler2D emission0;
-uniform sampler2D emission1;
-uniform sampler2D emission2;
-uniform sampler2D emission3;
-uniform vec4 emissionXform[4];  // offsetX, offsetY, scaleX, scaleY
-uniform vec3 emissionXform2[4]; // rotation, flipX, flipY
+uniform int numSlots;
+uniform sampler2D slot0;
+uniform sampler2D slot1;
+uniform sampler2D slot2;
+uniform sampler2D slot3;
+uniform ivec2 slotKind[4];     // kind, maskMode
+uniform vec4 slotXform[4];     // offsetX, offsetY, scaleX, scaleY
+uniform vec3 slotXform2[4];    // rotation, flipX, flipY
 vec2 calcTexCoords(int i, vec2 uv) {
-    vec4 a = emissionXform[i];
-    vec3 b = emissionXform2[i];
+    vec4 a = slotXform[i];
+    vec3 b = slotXform2[i];
     vec2 tc = uv - vec2(0.5);
     tc /= vec2(a.z, a.w);
     if (b.y > 0.5) tc.x = -tc.x;
@@ -55,14 +64,27 @@ vec2 calcTexCoords(int i, vec2 uv) {
     tc += vec2(-a.x, a.y) * rot;
     return tc;
 }
-vec3 emissive(vec4 e) { return e.a > 0.1 ? e.rgb : vec3(0.0); }
+vec3 g_emission = vec3(0.0);
+float g_mask = 1.0;
+void apply(int i, vec4 t) {
+    if (slotKind[i].x == 0) {
+        if (t.a > 0.1) g_emission += t.rgb;
+    } else {
+        float lum = dot(t.rgb, vec3(0.2126, 0.7152, 0.0722));
+        int mode = slotKind[i].y;
+        float v = mode == 2 ? t.a : (mode == 1 ? 1.0 - lum : lum);
+        g_mask *= clamp(v, 0.0, 1.0);
+    }
+}
 void main() {
-    vec3 c = glowColor;
-    if (numEmission > 0) c += emissive(texture(emission0, calcTexCoords(0, TexCoords)));
-    if (numEmission > 1) c += emissive(texture(emission1, calcTexCoords(1, TexCoords)));
-    if (numEmission > 2) c += emissive(texture(emission2, calcTexCoords(2, TexCoords)));
-    if (numEmission > 3) c += emissive(texture(emission3, calcTexCoords(3, TexCoords)));
-    FragColor = vec4(c, 1.0);
+    if (numSlots > 0) apply(0, texture(slot0, calcTexCoords(0, TexCoords)));
+    if (numSlots > 1) apply(1, texture(slot1, calcTexCoords(1, TexCoords)));
+    if (numSlots > 2) apply(2, texture(slot2, calcTexCoords(2, TexCoords)));
+    if (numSlots > 3) apply(3, texture(slot3, calcTexCoords(3, TexCoords)));
+    // Same cut-out rule as the default shader: pixels it drops (fully
+    // masked or fully transparent) neither glow nor hide what's behind.
+    if (materialAlpha * g_mask < 0.004) discard;
+    FragColor = vec4((glowColor + g_emission) * g_mask, 1.0);
 }
 )";
 
@@ -268,13 +290,14 @@ void drawGlowSources(GlowRenderer &r, const GlowSettings &s, const Model &m,
   uniformMat4(p, "view", view);
   uniformMat4(p, "projection", projection);
 
-  static const char *const kSamplers[4] = {"emission0", "emission1",
-                                           "emission2", "emission3"};
-  static const char *const kXform[4] = {"emissionXform[0]", "emissionXform[1]",
-                                        "emissionXform[2]", "emissionXform[3]"};
-  static const char *const kXform2[4] = {
-      "emissionXform2[0]", "emissionXform2[1]", "emissionXform2[2]",
-      "emissionXform2[3]"};
+  static const char *const kSamplers[4] = {"slot0", "slot1", "slot2",
+                                           "slot3"};
+  static const char *const kKind[4] = {"slotKind[0]", "slotKind[1]",
+                                       "slotKind[2]", "slotKind[3]"};
+  static const char *const kXform[4] = {"slotXform[0]", "slotXform[1]",
+                                        "slotXform[2]", "slotXform[3]"};
+  static const char *const kXform2[4] = {"slotXform2[0]", "slotXform2[1]",
+                                         "slotXform2[2]", "slotXform2[3]"};
   for (int i = 0; i < 4; ++i)
     glUniform1i(glGetUniformLocation(p, kSamplers[i]), i);
 
@@ -288,24 +311,29 @@ void drawGlowSources(GlowRenderer &r, const GlowSettings &s, const Model &m,
     if (!g.drawn)
       continue;
 
-    int numEmission = 0;
-    if (g.use_emission) {
-      for (const Texture *t : selectEffectiveTextures(
-               mesh.use_custom_textures, mesh.textures, &m.globalTextures,
-               16)) {
-        if (t->type != 2 || t->id == 0 || numEmission >= 4)
-          continue;
-        glActiveTexture(GL_TEXTURE0 + numEmission);
-        glBindTexture(GL_TEXTURE_2D, t->id);
-        glUniform4f(glGetUniformLocation(p, kXform[numEmission]),
-                    t->offsetX, t->offsetY, t->scaleX, t->scaleY);
-        glUniform3f(glGetUniformLocation(p, kXform2[numEmission]),
-                    t->rotation, t->flipX ? 1.0f : 0.0f,
-                    t->flipY ? 1.0f : 0.0f);
-        ++numEmission;
-      }
+    // Emission textures (only when emission glow is on) and Alpha
+    // Masks (always, so cut-out parts don't glow or block glow).
+    int numSlots = 0;
+    for (const Texture *t : selectEffectiveTextures(
+             mesh.use_custom_textures, mesh.textures, &m.globalTextures, 16)) {
+      bool isEmission = t->type == kEmissionType && g.use_emission;
+      bool isMask = t->type == kAlphaMaskType;
+      if ((!isEmission && !isMask) || t->id == 0 || numSlots >= 4)
+        continue;
+      glActiveTexture(GL_TEXTURE0 + numSlots);
+      glBindTexture(GL_TEXTURE_2D, t->id);
+      glUniform2i(glGetUniformLocation(p, kKind[numSlots]), isMask ? 1 : 0,
+                  t->alphaMaskMode);
+      glUniform4f(glGetUniformLocation(p, kXform[numSlots]), t->offsetX,
+                  t->offsetY, t->scaleX, t->scaleY);
+      glUniform3f(glGetUniformLocation(p, kXform2[numSlots]), t->rotation,
+                  t->flipX ? 1.0f : 0.0f, t->flipY ? 1.0f : 0.0f);
+      ++numSlots;
     }
-    glUniform1i(glGetUniformLocation(p, "numEmission"), numEmission);
+    glUniform1i(glGetUniformLocation(p, "numSlots"), numSlots);
+    const Material &mat = !mesh.use_custom_material ? m.globalMaterial
+                                                    : mesh.material;
+    glUniform1f(glGetUniformLocation(p, "materialAlpha"), mat.alpha);
     glUniform3f(glGetUniformLocation(p, "glowColor"), g.color.r,
                 g.color.g, g.color.b);
     uniformMat4(p, "model", getMeshFinalMatrix(m, i, m.motion_matrix));
