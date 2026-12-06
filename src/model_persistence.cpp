@@ -1,3 +1,4 @@
+#include "highlight_blend.h"
 #include "model_persistence.h"
 
 using json = nlohmann::json;
@@ -116,7 +117,7 @@ void applyMeshHighlightOverride(Mesh &mesh, const json &entry) {
   readHighlightColor(entry, "custom_highlight_color",
                      mesh.custom_highlight_color);
   mesh.custom_highlight_blend_mode =
-      entry.value("custom_highlight_blend_mode", 0);
+      readHighlightBlendMode(entry, "custom_highlight_blend_mode");
   mesh.custom_highlight_window_set = true;
 }
 
@@ -152,4 +153,13 @@ bool meshIsTranslucent(float materialAlpha,
     if (t && t->type == TEXTURE_TYPE_ALPHA_MASK)
       return true;
   return false;
+}
+
+int readHighlightBlendMode(const nlohmann::json &obj, const char *key) {
+  if (!obj.is_object() || !obj.contains(key))
+    return HighlightBlend_Add;
+  const auto &v = obj[key];
+  if (!v.is_number_integer())
+    return HighlightBlend_Add;
+  return sanitizeHighlightBlendMode(v.get<int>());
 }

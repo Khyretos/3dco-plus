@@ -416,15 +416,10 @@ typedef struct controller_window_struct {
   bool last_joy_button_values[128] = {};
   bool highlight_enabled = false;
   float highlight_color[4] = {1.0f, 0.0f, 0.0f, 1.0f};
-  // 0 = Add (default): the highlight color is added on top of the
-  // underlying texture, so it stays visible underneath and brightens/
-  // tints rather than disappearing. 1 = Replace: at full strength the
-  // highlight color completely replaces the underlying texture, via a
-  // straight mix() - this was the only behavior before Add existed,
-  // and is now the 2nd option rather than the default. See
-  // CalcTexCoords' neighbor, the highlight-combining line in the
-  // fragment shader (shaders.cpp), for where this is actually
-  // applied.
+  // A HighlightBlendMode (highlight_blend.h): 0 = Add (default), 1 =
+  // Replace, 2 = Multiply, 3 = Screen, 4 = Difference, 5 = Exclusion.
+  // Applied in the fragment shader (shaders.cpp, "Combine highlight
+  // with press value").
   int highlight_blend_mode = 0;
   std::map<int, std::array<float, 3>> original_colors;
   GLuint touch_area_vao = 0;

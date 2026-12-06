@@ -1,4 +1,5 @@
 #include "model.h"
+#include "highlight_blend.h"
 #include "model_persistence.h"
 #include "shader.h"
 #include "stb_image.h"
@@ -430,9 +431,8 @@ void readInfoJson(Model &m, const std::string &path) {
     // fix, using the same pattern.
     if (p.contains("use_custom_highlight"))
       mesh.use_custom_highlight = p["use_custom_highlight"].get<bool>();
-    if (p.contains("custom_highlight_blend_mode"))
-      mesh.custom_highlight_blend_mode =
-          p["custom_highlight_blend_mode"].get<int>();
+    mesh.custom_highlight_blend_mode =
+        readHighlightBlendMode(p, "custom_highlight_blend_mode");
     mesh.name = p.value("name", filename);
     mesh.shader_name = p.value("shader_name", "");
 

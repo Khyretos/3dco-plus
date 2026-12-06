@@ -121,4 +121,13 @@ void readTextureFields(Texture &t, const nlohmann::json &j);
 bool meshIsTranslucent(float materialAlpha,
                        const std::vector<const Texture *> &effectiveTextures);
 
+// Reads a saved highlight blend mode (highlight_blend.h) from obj[key]:
+// the per-mesh "custom_highlight_blend_mode" in a model's info.json and
+// in settings.json, and the global "highlight_blend_mode" in
+// settings.json. Missing, not a number, or a mode this build doesn't
+// know -> Add (0), the default. Always returns a value to assign, never
+// "leave whatever was there", for the same reuse reason as
+// loadModelMetadata() above.
+int readHighlightBlendMode(const nlohmann::json &obj, const char *key);
+
 #endif // MODEL_PERSISTENCE_H

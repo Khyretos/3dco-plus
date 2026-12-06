@@ -32,6 +32,7 @@ extern bool gQuit;
 #include "markdown_lite.h"
 #include "model.h"
 #include "model_persistence.h"
+#include "highlight_blend.h"
 #include "settings.h"
 #include "settings_window.h"
 #include "shader.h"
@@ -916,17 +917,24 @@ extern GLFWwindow *glfw_settings_window;
 // place; current_window is only needed for its unsaved_change_count.
 static void drawHighlightBlendModeCombo(int *blendMode,
                                         controller_window *current_window) {
-  static const char *blendModeNames[] = {"Add", "Replace"};
-  if (ImGui::Combo("Highlight Blend Mode", blendMode, blendModeNames, 2)) {
+  *blendMode = sanitizeHighlightBlendMode(*blendMode);
+  if (ImGui::Combo("Highlight Blend Mode", blendMode,
+                   highlightBlendModeNames(), HighlightBlend_Count)) {
     current_window->unsaved_change_count++;
   }
   WrappedTooltip(
-      "Add (default): the highlight color is added on top of the "
-      "button's own texture, so the underlying texture stays visible "
-      "and brightens/tints rather than disappearing - closer to how a "
-      "real backlit key looks. Replace: at full strength, the "
-      "highlight color completely covers the button's own texture "
-      "instead.");
+      "How the highlight color mixes with the button's own color when "
+      "pressed.\n"
+      "Add (default): adds the highlight on top, so the texture stays "
+      "visible and brightens/tints - like a backlit key.\n"
+      "Replace: at full strength the highlight color covers the "
+      "texture.\n"
+      "Multiply: darkens; a white highlight changes nothing.\n"
+      "Screen: lightens; a black highlight changes nothing.\n"
+      "Difference: subtracts; a white highlight inverts the colors.\n"
+      "Exclusion: like Difference but softer in the mid-tones; a "
+      "white highlight inverts the colors (black becomes white and "
+      "white becomes black).");
 }
 
 // Shared Type + Wrap Mode + Border Color + Offset/Scale/Rotation/Flip
@@ -9067,8 +9075,8 @@ static void loadGlobalSettings() {
       w->highlight_color[2] = 0.0f;
       w->highlight_color[3] = 1.0f;
     }
-    // 0 = Add, the default since 1.3.1 (see drawHighlightBlendModeCombo()).
-    w->highlight_blend_mode = tab.value("highlight_blend_mode", 0);
+    // 0 = Add, the default since 1.3.1 (see highlight_blend.h).
+    w->highlight_blend_mode = readHighlightBlendMode(tab, "highlight_blend_mode");
 
     w->gyro_debug_logging = tab.value("gyro_debug_logging", false);
     w->gyro_enabled = tab.value("gyro_enabled", false);

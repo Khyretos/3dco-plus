@@ -2,6 +2,7 @@
 #include "settings.h"     // for config_base_path
 #include "shaders_data.h" // will be generated
 #include "shader_upgrade.h"
+#include "highlight_blend.h"
 #include "stb_image.h"
 // glad.h (via shader.h, included above) must come before this -
 // GLFW's own header checks whether a GL loader already defined the
@@ -301,7 +302,7 @@ std::string adaptShaderToy(const std::string &source) {
   // If the shader already has a main() (e.g., compiled ShaderToy),
   // just prepend the version header
   if (src.find("void main(") != std::string::npos) {
-    return "#version 330 core\n" + src;
+    return "#version 330 core\n" + injectHighlightBlendGlsl(src);
   }
 
   // Standard ShaderToy: wrap mainImage
@@ -326,17 +327,18 @@ std::string adaptShaderToy(const std::string &source) {
     // shaders: alpha scales the strength (GitHub #11).
     wrapped += "uniform vec4  highlight_color;\n";
     wrapped += "uniform float highlight_value;\n";
+    wrapped += HIGHLIGHT_BLEND_GLSL; // Highlight Blend Mode too (#7)
     wrapped += src;
     wrapped += "\nvoid main() {\n";
     wrapped += "    mainImage(fragColor, gl_FragCoord.xy);\n";
-    wrapped += "    fragColor.rgb = mix(fragColor.rgb, highlight_color.rgb,\n";
+    wrapped += "    fragColor.rgb = blendHighlight(fragColor.rgb, highlight_color.rgb,\n";
     wrapped += "        clamp(highlight_value, 0.0, 1.0) * highlight_color.a);\n";
     wrapped += "}\n";
     return wrapped;
   }
 
   // Otherwise, it's a regular custom shader – just prepend version
-  return "#version 330 core\n" + src;
+  return "#version 330 core\n" + injectHighlightBlendGlsl(src);
 }
 
 // Get fragment source for a shader name (first from user folder, then embedded)

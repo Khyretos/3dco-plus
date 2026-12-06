@@ -1,5 +1,6 @@
 // shaders.cpp
 #include "shaders.h"
+#include "highlight_blend.h"
 
 const std::string grid_vertex_shader_code =
     "#version 410 core\n"
@@ -164,7 +165,7 @@ const std::string fragment_shader_code =
     "uniform vec4 highlight_color;\n"
     "uniform float highlight_value;\n"
     "uniform float pressValue;\n"
-    "uniform int highlight_blend_mode;\n" // 0 = Add (default), 1 = Replace
+    HIGHLIGHT_BLEND_GLSL // highlight_blend_mode + blendHighlight()
 
     "\n"
     "vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir);\n"
@@ -246,24 +247,10 @@ const std::string fragment_shader_code =
     "    // Combine highlight with press value\n"
     "    float highlightStrength = max(pressValue, highlight_value) * "
     "highlight_color.a;\n"
-    "    vec3 finalColor;\n"
-    "    if (highlight_blend_mode == 1) {\n"
-    "        // Replace (originally the only behavior, now the 2nd option):\n"
-    "        // at full strength the highlight color completely replaces the\n"
-    "        // texture.\n"
-    "        finalColor = mix(result, vec3(highlight_color), "
-    "highlightStrength);\n"
-    "    } else {\n"
-    "        // Add (default): highlight brightens/tints the existing\n"
-    "        // texture rather than replacing it, so the underlying detail\n"
-    "        // stays visible even at full strength. Clamped to 1.0 rather\n"
-    "        // than left to clip on its own further down the pipeline, so a\n"
-    "        // bright highlight color on an already-bright texture\n"
-    "        // saturates to white predictably instead of an undefined\n"
-    "        // over-1.0 value.\n"
-    "        finalColor = min(result + vec3(highlight_color) * "
-    "highlightStrength, vec3(1.0));\n"
-    "    }\n"
+    "    // Highlight Blend Mode (Add, Replace, Multiply, ...): see\n"
+    "    // HIGHLIGHT_BLEND_GLSL in highlight_blend.h.\n"
+    "    vec3 finalColor = blendHighlight(result, vec3(highlight_color),\n"
+    "        highlightStrength);\n"
     "    float outAlpha = material.alpha * g_mask;\n"
     // Fully see-through pixels are dropped outright rather than blended
     // at zero - so they never write depth or touch the framebuffer.
