@@ -4926,6 +4926,13 @@ void drawSettingsWindow() {
                 const Mesh &candidate = current_window->model.meshes[k];
                 if (candidate.elements == 0)
                   continue;
+                // Hide meshes that hang under this one (directly or
+                // further down): picking one would make a parent loop.
+                // Keep the current parent listed whatever happens, so
+                // the combo always shows it.
+                if (k != mesh.parentIndex &&
+                    wouldCreateCycle(current_window->model, i, k))
+                  continue;
                 std::string label = !candidate.name.empty()
                                         ? candidate.name
                                         : ("Mesh " + std::to_string(k));
@@ -4981,7 +4988,9 @@ void drawSettingsWindow() {
                 }
               }
               WrappedTooltip(
-                  "Attach this mesh to a parent part (e.g., stick).");
+                  "Attach this mesh to a parent part (e.g., stick). Meshes "
+                  "already attached under this one aren't listed, because "
+                  "that would make a loop; set their parent to None first.");
               ImGui::PopID();
             } else {
               ImGui::TextDisabled("N/A");
@@ -5850,7 +5859,10 @@ void drawSettingsWindow() {
                   selectedMesh.position[0] = 0.0f;
                   selectedMesh.position[1] = 0.0f;
                   selectedMesh.position[2] = 0.0f;
-                  if (selectedMesh.parentIndex != touchpadIdx) {
+                  if (selectedMesh.parentIndex != touchpadIdx &&
+                      !wouldCreateCycle(current_window->model,
+                                        selected_mesh,
+                                        touchpadIdx)) {
                     selectedMesh.parentIndex = touchpadIdx;
                   }
                   spdlog::info("Reset touchpoint to origin of touchpad.");
@@ -5864,7 +5876,9 @@ void drawSettingsWindow() {
                   int found = -1;
                   for (int i = 0; i < (int)current_window->model.meshes.size();
                        ++i) {
-                    if (current_window->model.meshes[i].isTouchpad) {
+                    if (current_window->model.meshes[i].isTouchpad &&
+                        !wouldCreateCycle(current_window->model,
+                                          selected_mesh, i)) {
                       found = i;
                       break;
                     }
@@ -7997,6 +8011,12 @@ void SaveImportedModel(controller_window &w) {
     }
     mesh.parentIndex = resolved;
   }
+  // Two parts picked as each other's parent (directly or through a
+  // chain) would form a loop; drop the parent of one so it can't.
+  for (const auto &name : sanitizeParentIndices(w.model))
+    spdlog::warn("Import: mesh '{}' had a looping parent; leaving it "
+                 "unparented.",
+                 name);
 
   // Write info.json
   w.model.path = new_model_path;
