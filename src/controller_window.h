@@ -411,7 +411,10 @@ typedef struct controller_window_struct {
     bool down; // true if touching, false otherwise
     float x, y;
   };
-  TouchpadState touchpad_data[4][2]; // up to 4 touchpads, 2 fingers each
+  // Zeroed: only a connected gamepad with a touchpad ever writes these,
+  // so without one they held leftover memory and a DualSense could show
+  // a stray touch dot on its touchpad.
+  TouchpadState touchpad_data[4][2] = {}; // up to 4 touchpads, 2 fingers each
   bool last_button_values[64] = {};
   bool last_joy_button_values[128] = {};
   bool highlight_enabled = false;

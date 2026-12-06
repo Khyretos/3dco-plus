@@ -17,6 +17,7 @@ using json = nlohmann::json;
 #include <iomanip> // for std::fixed, std::setprecision
 
 #include "strings.h"
+#include "mesh_import_utils.h"
 
 static std::string escapeJson(const std::string &s) {
   std::string out;
@@ -1910,41 +1911,116 @@ void importModelFile(Model &m, const std::string &filepath) {
 
   m.imported_meshes.clear();
 
-  // Recursively collect all meshes from the scene
-  std::function<void(aiNode *)> processNode = [&](aiNode *node) {
-    for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
-      aiMesh *mesh = scene->mMeshes[node->mMeshes[i]];
-      ImportedMesh imported;
-      imported.name = mesh->mName.length ? mesh->mName.C_Str() : "Unnamed";
-      imported.assigned_part = -1;
-
-      // Copy vertex data
-      for (unsigned int v = 0; v < mesh->mNumVertices; ++v) {
-        imported.positions.push_back(glm::vec3(
-            mesh->mVertices[v].x, mesh->mVertices[v].y, mesh->mVertices[v].z));
-        if (mesh->HasNormals())
-          imported.normals.push_back(glm::vec3(
-              mesh->mNormals[v].x, mesh->mNormals[v].y, mesh->mNormals[v].z));
-        else
-          imported.normals.push_back(glm::vec3(0, 1, 0));
-        if (mesh->HasTextureCoords(0))
-          imported.texcoords.push_back(glm::vec2(mesh->mTextureCoords[0][v].x,
-                                                 mesh->mTextureCoords[0][v].y));
-        else
-          imported.texcoords.push_back(glm::vec2(0, 0));
-      }
-      // Copy indices
-      for (unsigned int f = 0; f < mesh->mNumFaces; ++f) {
-        aiFace face = mesh->mFaces[f];
-        for (unsigned int j = 0; j < face.mNumIndices; ++j)
-          imported.indices.push_back(face.mIndices[j]);
-      }
-      m.imported_meshes.push_back(imported);
+  // FBX files carry their unit in metadata: UnitScaleFactor is how many
+  // centimeters one file unit is (1 = cm, 100 = m). Blender's FBX
+  // exporter writes cm and puts a matching x100 scale on every object,
+  // so applying the node transforms below without this turns a
+  // 2-unit-wide controller into a 200-unit one. Godot and Unity convert
+  // FBX to meters the same way.
+  float unitScale = 1.0f;
+  {
+    std::string ext = std::filesystem::path(filepath).extension().string();
+    for (auto &c : ext)
+      c = (char)tolower((unsigned char)c);
+    // Stored as float or double depending on the assimp build.
+    double usf = 0.0;
+    float usfF = 0.0f;
+    if (ext == ".fbx" && scene->mMetaData) {
+      if (!scene->mMetaData->Get("UnitScaleFactor", usf) &&
+          scene->mMetaData->Get("UnitScaleFactor", usfF))
+        usf = usfF;
     }
-    for (unsigned int i = 0; i < node->mNumChildren; ++i)
-      processNode(node->mChildren[i]);
-  };
-  processNode(scene->mRootNode);
+    if (usf > 0.0)
+      unitScale = (float)(usf / 100.0);
+  }
+  aiMatrix4x4 rootMatrix;
+  aiMatrix4x4::Scaling(aiVector3D(unitScale, unitScale, unitScale), rootMatrix);
+
+  // Recursively collect all meshes from the scene.
+  //
+  // Two things here used to be wrong, and both made a model exported
+  // from Blender come in differently from how it looked there:
+  //  - Each mesh was named after its mesh data block, not its object.
+  //    In Blender those differ as soon as an object is renamed (the
+  //    DualSense's "left_ring" object holds a mesh called "stick", its
+  //    "a_button" holds "X_Button"), so the names you typed never
+  //    showed up in the import list. The object (node) name is used now
+  //    when the node holds a single mesh.
+  //  - The node transforms (each object's position, rotation, scale)
+  //    were thrown away, so any part placed by its object transform
+  //    rather than by its vertices landed at the origin or turned 90
+  //    degrees (glTF stores Blender's object rotation this way). They
+  //    are baked into the vertices now, the same as what an OBJ export
+  //    already contains.
+  std::function<void(aiNode *, const aiMatrix4x4 &)> processNode =
+      [&](aiNode *node, const aiMatrix4x4 &parentMatrix) {
+        aiMatrix4x4 world = parentMatrix * node->mTransformation;
+        aiMatrix3x3 normalMatrix(world);
+        normalMatrix.Inverse().Transpose();
+        // A mirrored transform (negative scale) flips which side of each
+        // triangle faces out; swap the winding back so back-face culling
+        // doesn't hide the part.
+        bool mirrored = aiMatrix3x3(world).Determinant() < 0.0f;
+        std::string nodeName = node->mName.C_Str();
+
+        for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+          aiMesh *mesh = scene->mMeshes[node->mMeshes[i]];
+          ImportedMesh imported;
+          std::string meshName = mesh->mName.length ? mesh->mName.C_Str() : "";
+          if (node->mNumMeshes == 1 && !nodeName.empty())
+            imported.name = nodeName;
+          else if (!nodeName.empty() && !meshName.empty())
+            imported.name = nodeName + " " + meshName;
+          else
+            imported.name = !meshName.empty() ? meshName : nodeName;
+          imported.assigned_part = -1;
+
+          // Copy vertex data
+          for (unsigned int v = 0; v < mesh->mNumVertices; ++v) {
+            aiVector3D p = world * mesh->mVertices[v];
+            imported.positions.push_back(glm::vec3(p.x, p.y, p.z));
+            if (mesh->HasNormals()) {
+              aiVector3D n = normalMatrix * mesh->mNormals[v];
+              n.Normalize();
+              imported.normals.push_back(glm::vec3(n.x, n.y, n.z));
+            } else
+              imported.normals.push_back(glm::vec3(0, 1, 0));
+            if (mesh->HasTextureCoords(0))
+              imported.texcoords.push_back(glm::vec2(
+                  mesh->mTextureCoords[0][v].x, mesh->mTextureCoords[0][v].y));
+            else
+              imported.texcoords.push_back(glm::vec2(0, 0));
+          }
+          // Copy indices
+          for (unsigned int f = 0; f < mesh->mNumFaces; ++f) {
+            aiFace face = mesh->mFaces[f];
+            // Points and loose edges survive Triangulate as 1- and
+            // 2-index faces; pushing them would shift every triangle
+            // after them out of step.
+            if (face.mNumIndices != 3)
+              continue;
+            imported.indices.push_back(face.mIndices[0]);
+            imported.indices.push_back(face.mIndices[mirrored ? 2 : 1]);
+            imported.indices.push_back(face.mIndices[mirrored ? 1 : 2]);
+          }
+          m.imported_meshes.push_back(imported);
+        }
+        for (unsigned int i = 0; i < node->mNumChildren; ++i)
+          processNode(node->mChildren[i], world);
+      };
+  processNode(scene->mRootNode, rootMatrix);
+
+  // Rows in the import list and the files they're saved to are keyed
+  // by name, so two meshes with the same name would overwrite each
+  // other's file. Give repeats a number.
+  {
+    std::vector<std::string> names;
+    for (auto &im : m.imported_meshes)
+      names.push_back(im.name);
+    names = mesh_import::makeUniqueNames(names);
+    for (size_t i = 0; i < names.size(); ++i)
+      m.imported_meshes[i].name = names[i];
+  }
 
   m.has_imported_meshes = !m.imported_meshes.empty();
   if (m.has_imported_meshes)

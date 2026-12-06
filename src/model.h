@@ -363,6 +363,11 @@ struct ImportPreviewData {
   int selected_mesh_index = -1;
   bool is_open = false;
   std::string save_name = "NewModel";
+  // Existing model whose part setup (position, pivot, parent, input,
+  // stick angle, ...) is copied onto same-named imported meshes when
+  // saving; empty = none. See drawImportTemplatePicker().
+  std::string template_model;
+  std::string template_status;
 };
 
 // ----- Existing function declarations -----

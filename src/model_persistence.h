@@ -4,6 +4,8 @@
 #include "model.h"
 
 #include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
 #include <vector>
 
 // Extracted from readInfoJson() (model.cpp) specifically because this
@@ -65,5 +67,36 @@ selectEffectiveTextures(bool useCustomTextures,
                         const std::vector<Texture> &meshTextures,
                         const std::vector<Texture> *globalTextures,
                         size_t maxTextures);
+
+
+// ---- Copying a bundled model's setup onto an imported one ----
+//
+// When a model is made by editing a bundled one in Blender (say, giving
+// the DualSense one shared UV map) and brought back with "Import New
+// Model", every part used to start from zero: no position, no pivot,
+// no parent, no input, and a 0 degree stick angle, so the sticks sat
+// in the middle of the shell and never tilted. These copy the setup of
+// an existing model's part onto each imported part with the same name.
+
+// For each (filename, name) pair, the index of the template part
+// (entries of templateInfo["parts"]) with the same name, matched the
+// way mesh_import::namesMatch() does; -1 where none matches. Each
+// template part is used at most once, first come first served.
+std::vector<int>
+matchTemplateParts(const std::vector<std::pair<std::string, std::string>> &parts,
+                   const nlohmann::json &templateInfo);
+
+// Rewrites target["parts"] in place: every part that matches a
+// template part gets all of that template part's settings (position,
+// pivot, rotation, travel, input binding, stick/trigger angles,
+// colours, ...), keeping its own filename and texture list, and its
+// own use_custom_textures so a model-wide texture still reaches it.
+// A template parent is carried over only when the parent was matched
+// too, pointing at the matching part of `target`. Keys listed in
+// keepKeys are also left as `target` had them (the import dialog keeps
+// what its own table says for the part, input, parent and angle).
+// Returns how many parts matched.
+int applyTemplateParts(nlohmann::json &target, const nlohmann::json &templateInfo,
+                       const std::vector<std::string> &keepKeys = {});
 
 #endif // MODEL_PERSISTENCE_H
