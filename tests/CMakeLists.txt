@@ -145,3 +145,26 @@ target_compile_options(test_version_utils PRIVATE
 target_compile_features(test_version_utils PRIVATE cxx_std_17)
 
 add_test(NAME version_utils COMMAND test_version_utils)
+
+# test_highlight_colour: GitHub #11 - highlight colour alpha and the
+# per-mesh override in settings.json (model_persistence.cpp), plus the
+# old-built-in-shader check (shader_upgrade.h, header-only). Same
+# include needs as test_model_persistence.
+add_executable(test_highlight_colour
+    test_highlight_colour.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_persistence.cpp
+)
+target_include_directories(test_highlight_colour PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+)
+target_compile_definitions(test_highlight_colour PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_highlight_colour PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_highlight_colour PRIVATE cxx_std_17)
+
+add_test(NAME highlight_colour COMMAND test_highlight_colour)

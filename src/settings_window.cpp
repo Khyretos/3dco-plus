@@ -17,6 +17,7 @@
 #include "controller_window.h"
 #include "icon_data.h"
 #include "imfilebrowser.h"
+#include "model_persistence.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "input_history_glyphs.h"
@@ -5610,6 +5611,7 @@ void drawSettingsWindow() {
               if (ImGui::Checkbox("Override global highlight color",
                                   &useCustom)) {
                 selectedMesh.use_custom_highlight = useCustom;
+                selectedMesh.custom_highlight_window_set = true;
                 if (useCustom) {
                   // Copy current global color as default
                   selectedMesh.custom_highlight_color[0] =
@@ -5618,15 +5620,21 @@ void drawSettingsWindow() {
                       current_window->highlight_color[1];
                   selectedMesh.custom_highlight_color[2] =
                       current_window->highlight_color[2];
+                  selectedMesh.custom_highlight_color[3] =
+                      current_window->highlight_color[3];
                 }
               }
               if (selectedMesh.use_custom_highlight) {
-                ImGui::ColorEdit4("Custom Highlight Color",
-                                  selectedMesh.custom_highlight_color);
+                if (ImGui::ColorEdit4("Custom Highlight Color",
+                                      selectedMesh.custom_highlight_color))
+                  selectedMesh.custom_highlight_window_set = true;
                 if (ImGui::IsItemHovered())
                   DraggableTooltip("Custom Highlight Color");
+                int blendBefore = selectedMesh.custom_highlight_blend_mode;
                 drawHighlightBlendModeCombo(
                     &selectedMesh.custom_highlight_blend_mode, current_window);
+                if (selectedMesh.custom_highlight_blend_mode != blendBefore)
+                  selectedMesh.custom_highlight_window_set = true;
               }
 
               // ---- Dual highlight for axes ----
@@ -8308,15 +8316,9 @@ static void saveGlobalSettings() {
     // ---- Per-mesh data (highlight override etc.) ----
     json meshes = json::array();
     for (auto &mesh : w->model.meshes) {
-      json m;
-      m["use_custom_highlight"] = mesh.use_custom_highlight;
-      m["custom_highlight_color"] = {mesh.custom_highlight_color[0],
-                                     mesh.custom_highlight_color[1],
-                                     mesh.custom_highlight_color[2]};
-      m["custom_highlight_blend_mode"] = mesh.custom_highlight_blend_mode;
-      // Also store other transform data (already in info.json, but we save
-      // here as well) We'll rely on info.json for transforms, but we need
-      // highlight override saved.
+      // Only meshes this window overrode - see
+      // saveMeshHighlightOverride() (model_persistence.h).
+      json m = saveMeshHighlightOverride(mesh);
       meshes.push_back(m);
     }
     tab["meshes"] = meshes;
@@ -9033,16 +9035,7 @@ static void loadGlobalSettings() {
       auto &meshArr = tab["meshes"];
       for (size_t i = 0; i < meshArr.size() && i < w->model.meshes.size();
            ++i) {
-        auto &m = meshArr[i];
-        w->model.meshes[i].use_custom_highlight =
-            m.value("use_custom_highlight", false);
-        auto col = m.value("custom_highlight_color",
-                           std::array<float, 3>{1.0f, 0.0f, 0.0f});
-        w->model.meshes[i].custom_highlight_color[0] = col[0];
-        w->model.meshes[i].custom_highlight_color[1] = col[1];
-        w->model.meshes[i].custom_highlight_color[2] = col[2];
-        w->model.meshes[i].custom_highlight_blend_mode =
-            m.value("custom_highlight_blend_mode", 0);
+        applyMeshHighlightOverride(w->model.meshes[i], meshArr[i]);
       }
     }
 

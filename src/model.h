@@ -267,6 +267,14 @@ typedef struct mesh_struct {
   // does for custom_highlight_color.
   bool use_custom_highlight = false;
   int custom_highlight_blend_mode = 0;
+  // True once this window has its own say about the override above
+  // (the user changed it in Highlight Override, or settings.json
+  // already held a window override for this mesh). Only then does
+  // settings.json store it; otherwise the model's info.json value is
+  // used as is, so hand-edits to info.json are not silently undone by
+  // an old "use_custom_highlight": false in settings.json (GitHub #11).
+  // Runtime only, see saveMeshHighlightOverride() (model_persistence.h).
+  bool custom_highlight_window_set = false;
 
   std::string shader_name; // empty => default
 } Mesh;
