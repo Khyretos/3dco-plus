@@ -1670,9 +1670,9 @@ void destroyCompanionWindow(CompanionWindow &cw) {
   spdlog::info("Destroyed companion window");
 }
 
-// Converts one BGRA, bottom-up, straight-alpha frame (what OpenGL
-// produces) into what UpdateLayeredWindow needs (top-down, premultiplied
-// alpha) and blits it. Called from updateCompanionWindow() once a
+// Converts one BGRA, bottom-up frame (what OpenGL produces - already
+// premultiplied, see the loop below) into what UpdateLayeredWindow
+// needs (top-down, premultiplied alpha) and blits it. Called from updateCompanionWindow() once a
 // pending PBO read's fence confirms the data is actually ready - never
 // from a context where the caller is still waiting on the GPU.
 void blitOverlayFrame(void *hwndVoid, int width, int height,
@@ -1689,9 +1689,14 @@ void blitOverlayFrame(void *hwndVoid, int width, int height,
       unsigned char g = s[col * 4 + 1];
       unsigned char r = s[col * 4 + 2];
       unsigned char a = s[col * 4 + 3];
-      dst[col * 4 + 0] = (unsigned char)((b * a) / 255);
-      dst[col * 4 + 1] = (unsigned char)((g * a) / 255);
-      dst[col * 4 + 2] = (unsigned char)((r * a) / 255);
+      // The frame is already premultiplied: every mesh is blended over
+      // a (0,0,0,0) clear with SRC_ALPHA, so color already carries the
+      // alpha factor (see the glBlendFuncSeparate() call in the render
+      // loop). Multiplying again here darkened every soft edge; only
+      // clamp so color never exceeds alpha, which GDI requires.
+      dst[col * 4 + 0] = b < a ? b : a;
+      dst[col * 4 + 1] = g < a ? g : a;
+      dst[col * 4 + 2] = r < a ? r : a;
       dst[col * 4 + 3] = a;
     }
   }
@@ -4591,7 +4596,16 @@ void drawControllerWindows() {
 
       glEnable(GL_DEPTH_TEST);
       glEnable(GL_BLEND);
-      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      // Color blends the usual straight-alpha way, but the window's own
+      // alpha uses ONE / ONE_MINUS_SRC_ALPHA ("over"): with plain
+      // glBlendFunc the framebuffer alpha came out as a*a, so a
+      // half-transparent pixel (an Alpha Mask shadow's soft edge, a
+      // 50%-alpha part) over the transparent background was only 25%
+      // opaque on screen. With this the framebuffer holds proper
+      // premultiplied color + alpha, which is what compositors (and
+      // blitOverlayFrame() on Windows) expect.
+      glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
+                          GL_ONE_MINUS_SRC_ALPHA);
 
       if (w.wireframe)
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
