@@ -1,6 +1,15 @@
-# 3D Controller Overlay +
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.png">
+    <img src="docs/branding/banner-light.png" alt="3D Controller Overlay +: Your controller, live in 3D." width="100%">
+  </picture>
+</p>
 
-![3D Controller Overlay + banner](images/banner.png)
+3D Controller Overlay + shows a live 3D model of your controller, keyboard or mouse on stream.
+
+> **Our own version.** Kreative Kompas maintains this version of [3D Controller Overlay](https://github.com/larfingshnew/3d-controller-overlay) by Larf. All credit for the original goes to its makers.
+
+# 3D Controller Overlay +
 
 > ⚠️ **AI-assisted project — read before you judge the code.**
 > This fork is built with heavy use of AI coding assistance. That does **not** mean "vibe coded and shipped blind." Every architectural decision — how input flows from SDL into the mesh hierarchy, how the settings/import system is structured, what gets a raw joystick fallback vs. a GameController mapping, how the build/packaging pipeline is put together — was made, reviewed, and debugged by me. AI was the tool; the design, the testing, and the responsibility for what ships are mine. I'm building this openly as a way to test how far I can push my own skills with AI as a collaborator, not to hide behind it. If you find something that looks wrong, please open an issue — I'd genuinely rather know.
