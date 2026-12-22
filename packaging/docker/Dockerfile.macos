@@ -80,6 +80,28 @@ ENV MACOSX_DEPLOYMENT_TARGET=11.0
 # and do not reference anything under /src from within this script.
 # ============================================================================
 
+# Library versions. Renovate (the update bot) reads the comment above each one
+# and opens a pull request for a new release. Keep the three Dockerfiles in
+# this folder on the same versions.
+# renovate: datasource=github-releases depName=madler/zlib extractVersion=^v(?<version>.+)$
+ARG ZLIB_VERSION=1.4
+# renovate: datasource=github-releases depName=glfw/glfw
+ARG GLFW_VERSION=3.5.1
+# renovate: datasource=github-releases depName=libusb/libusb extractVersion=^v(?<version>.+)$
+ARG LIBUSB_VERSION=1.0.27
+# renovate: datasource=github-releases depName=libsdl-org/SDL extractVersion=^release-(?<version>.+)$
+ARG SDL_VERSION=3.4.22
+# renovate: datasource=github-releases depName=fmtlib/fmt
+ARG FMT_VERSION=10.2.1
+# renovate: datasource=github-releases depName=gabime/spdlog extractVersion=^v(?<version>.+)$
+ARG SPDLOG_VERSION=1.14.1
+# renovate: datasource=github-releases depName=nlohmann/json extractVersion=^v(?<version>.+)$
+ARG JSON_VERSION=3.12.0
+# renovate: datasource=github-releases depName=assimp/assimp extractVersion=^v(?<version>.+)$
+ARG ASSIMP_VERSION=6.0.6
+# renovate: datasource=github-tags depName=freetype/freetype versioning=regex:^VER-(?<major>\d+)-(?<minor>\d+)-(?<patch>\d+)$
+ARG FREETYPE_VERSION=VER-2-15-0
+
 RUN cat > /usr/local/bin/build-deps.sh <<'SCRIPT'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -186,7 +208,7 @@ build_deps_for_arch() {
 
     # ---- zlib ----
     echo "-- zlib --"
-    download "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" "${WORK}/zlib.tar.gz"
+    download "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" "${WORK}/zlib.tar.gz"
     extract_tar "${WORK}/zlib.tar.gz" "${WORK}/zlib"
     cmake -S "${WORK}/zlib" -B "${WORK}/zlib/build" "${COMMON_CMAKE[@]}" -DZLIB_BUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF
     cmake --build "${WORK}/zlib/build" --parallel
@@ -196,11 +218,11 @@ build_deps_for_arch() {
 
     # ---- GLFW ----
     echo "-- GLFW --"
-    download "https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip" "${WORK}/glfw.zip"
+    download "https://github.com/glfw/glfw/releases/download/${GLFW_VERSION}/glfw-${GLFW_VERSION}.zip" "${WORK}/glfw.zip"
     rm -rf "${WORK}/glfw" "${WORK}/glfw-src"
     mkdir -p "${WORK}/glfw-src"
     unzip -q "${WORK}/glfw.zip" -d "${WORK}/glfw-src"
-    mv "${WORK}/glfw-src/glfw-3.5.1" "${WORK}/glfw"
+    mv "${WORK}/glfw-src/glfw-${GLFW_VERSION}" "${WORK}/glfw"
     cmake -S "${WORK}/glfw" -B "${WORK}/glfw/build" "${COMMON_CMAKE[@]}" \
         -DGLFW_BUILD_DOCS=OFF -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_EXAMPLES=OFF
     cmake --build "${WORK}/glfw/build" --parallel
@@ -209,7 +231,7 @@ build_deps_for_arch() {
 
     # ---- libusb ----
     echo "-- libusb --"
-    download "https://github.com/libusb/libusb/releases/download/v1.0.27/libusb-1.0.27.tar.bz2" "${WORK}/libusb.tar.bz2"
+    download "https://github.com/libusb/libusb/releases/download/v${LIBUSB_VERSION}/libusb-${LIBUSB_VERSION}.tar.bz2" "${WORK}/libusb.tar.bz2"
     rm -rf "${WORK}/libusb"
     mkdir -p "${WORK}/libusb"
     tar -xjf "${WORK}/libusb.tar.bz2" -C "${WORK}/libusb" --strip-components=1
@@ -233,7 +255,7 @@ build_deps_for_arch() {
     # for why the MFI/GameController joystick backend needs a linker
     # workaround under osxcross regardless.
     echo "-- SDL3 --"
-    download "https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-3.4.14.tar.gz" "${WORK}/sdl3.tar.gz"
+    download "https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL3-${SDL_VERSION}.tar.gz" "${WORK}/sdl3.tar.gz"
     extract_tar "${WORK}/sdl3.tar.gz" "${WORK}/sdl3"
     # SDL_HIDAPI_LIBUSB is OFF on purpose: SDL3's CheckHIDAPI cmake macro
     # requires a .dylib for the libusb HIDAPI backend (it's dlopen'd at
@@ -257,7 +279,7 @@ build_deps_for_arch() {
 
     # ---- fmt ----
     echo "-- fmt --"
-    download "https://github.com/fmtlib/fmt/archive/refs/tags/10.2.1.tar.gz" "${WORK}/fmt.tar.gz"
+    download "https://github.com/fmtlib/fmt/archive/refs/tags/${FMT_VERSION}.tar.gz" "${WORK}/fmt.tar.gz"
     extract_tar "${WORK}/fmt.tar.gz" "${WORK}/fmt"
     cmake -S "${WORK}/fmt" -B "${WORK}/fmt/build" "${COMMON_CMAKE[@]}" \
         -DFMT_TEST=OFF -DFMT_DOC=OFF -DFMT_INSTALL=ON
@@ -274,7 +296,7 @@ build_deps_for_arch() {
     # This is already handled in CMakeLists.txt - see the
     # target_compile_options() block that forwards *_CFLAGS_OTHER.
     echo "-- spdlog --"
-    download "https://github.com/gabime/spdlog/archive/refs/tags/v1.14.1.tar.gz" "${WORK}/spdlog.tar.gz"
+    download "https://github.com/gabime/spdlog/archive/refs/tags/v${SPDLOG_VERSION}.tar.gz" "${WORK}/spdlog.tar.gz"
     extract_tar "${WORK}/spdlog.tar.gz" "${WORK}/spdlog"
     cmake -S "${WORK}/spdlog" -B "${WORK}/spdlog/build" "${COMMON_CMAKE[@]}" \
         -DSPDLOG_FMT_EXTERNAL=ON -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_TESTS=OFF \
@@ -286,7 +308,7 @@ build_deps_for_arch() {
     # ---- nlohmann/json (header-only, no build step) ----
     echo "-- nlohmann/json --"
     mkdir -p "${PREFIX}/include/nlohmann" "${PREFIX}/lib/pkgconfig"
-    download "https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp" \
+    download "https://github.com/nlohmann/json/releases/download/v${JSON_VERSION}/json.hpp" \
         "${PREFIX}/include/nlohmann/json.hpp"
     cat > "${PREFIX}/lib/pkgconfig/nlohmann_json.pc" <<PC
 prefix=${PREFIX}
@@ -294,17 +316,31 @@ includedir=\${prefix}/include
 
 Name: nlohmann_json
 Description: JSON for Modern C++
-Version: 3.11.3
+Version: ${JSON_VERSION}
 Cflags: -I\${includedir}
 PC
 
     # ---- Assimp ----
+    # Only the importers the app's import dialogs offer (obj, fbx, gltf/glb, dae,
+    # stl, blend) are built, and no exporters. Most of assimp's known security
+    # holes sit in the other file types, and assimp picks an importer by looking
+    # inside the file, not only at its extension. Offering a new file type in
+    # settings_window.cpp means switching its importer on here too, in all three
+    # Dockerfiles; tests/test_model_import.cpp checks the list.
     echo "-- Assimp --"
-    download "https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz" "${WORK}/assimp.tar.gz"
+    download "https://github.com/assimp/assimp/archive/refs/tags/v${ASSIMP_VERSION}.tar.gz" "${WORK}/assimp.tar.gz"
     extract_tar "${WORK}/assimp.tar.gz" "${WORK}/assimp"
     cmake -S "${WORK}/assimp" -B "${WORK}/assimp/build" "${COMMON_CMAKE[@]}" \
         -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_SAMPLES=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF \
         -DASSIMP_WARNINGS_AS_ERRORS=OFF -DASSIMP_BUILD_ZLIB=OFF \
+        -DASSIMP_NO_EXPORT=ON \
+        -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \
+        -DASSIMP_BUILD_OBJ_IMPORTER=ON \
+        -DASSIMP_BUILD_FBX_IMPORTER=ON \
+        -DASSIMP_BUILD_GLTF_IMPORTER=ON \
+        -DASSIMP_BUILD_COLLADA_IMPORTER=ON \
+        -DASSIMP_BUILD_STL_IMPORTER=ON \
+        -DASSIMP_BUILD_BLEND_IMPORTER=ON \
         -DZLIB_ROOT="${PREFIX}" -DZLIB_LIBRARY="${PREFIX}/lib/libz.a" -DZLIB_INCLUDE_DIR="${PREFIX}/include"
     cmake --build "${WORK}/assimp/build" --parallel
     cmake --install "${WORK}/assimp/build"
@@ -313,13 +349,14 @@ PC
     # ---- FreeType ----
     # ImGui's font loader (smooth text and color emoji - see
     # src/app_fonts.cpp). Optional compression/PNG/HarfBuzz support off:
-    # the bundled fonts need none of it.
+    # the bundled fonts need none of it. HVF (Apple's own font format, new in
+    # FreeType 2.14) off too: it needs a library that only newer macOS has.
     echo "-- FreeType --"
-    download "https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz" "${WORK}/freetype.tar.gz"
+    download "https://github.com/freetype/freetype/archive/refs/tags/${FREETYPE_VERSION}.tar.gz" "${WORK}/freetype.tar.gz"
     extract_tar "${WORK}/freetype.tar.gz" "${WORK}/freetype"
     cmake -S "${WORK}/freetype" -B "${WORK}/freetype/build" "${COMMON_CMAKE[@]}" \
         -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
-        -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
+        -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HVF=ON
     cmake --build "${WORK}/freetype/build" --parallel
     cmake --install "${WORK}/freetype/build"
     refresh_archives

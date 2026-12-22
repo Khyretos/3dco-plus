@@ -301,3 +301,44 @@ target_compile_options(test_mesh_import_utils PRIVATE
 target_compile_features(test_mesh_import_utils PRIVATE cxx_std_17)
 
 add_test(NAME mesh_import_utils COMMAND test_mesh_import_utils)
+
+# test_model_import runs the app's real model import (model_import.cpp) on
+# tiny generated files, so it links assimp and spdlog. No GL needed: model.h
+# only pulls in glad's types.
+add_executable(test_model_import
+    test_model_import.cpp
+    ${CMAKE_SOURCE_DIR}/src/model_import.cpp
+)
+target_include_directories(test_model_import PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/include
+    ${SDL3_INCLUDE_DIRS}
+    ${NLOHMANN_JSON_INCLUDE_DIRS}
+    ${ASSIMP_INCLUDE_DIRS}
+    ${SPDLOG_INCLUDE_DIRS}
+    ${FMT_INCLUDE_DIRS}
+)
+target_compile_definitions(test_model_import PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+target_compile_options(test_model_import PRIVATE
+    "-iquote${CMAKE_SOURCE_DIR}/src"
+    "-iquote${CMAKE_SOURCE_DIR}/third_party/doctest"
+    ${ASSIMP_CFLAGS_OTHER}
+    ${SPDLOG_CFLAGS_OTHER}
+    ${FMT_CFLAGS_OTHER}
+    $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_SOURCE_DIR}/src/preinclude.h>
+)
+target_compile_features(test_model_import PRIVATE cxx_std_17)
+# The macOS cross-build keeps its libraries in a folder the linker doesn't
+# search by itself.
+target_link_directories(test_model_import PRIVATE
+    ${ASSIMP_LIBRARY_DIRS} ${SPDLOG_LIBRARY_DIRS} ${FMT_LIBRARY_DIRS})
+if(BUILD_STATIC)
+    target_link_libraries(test_model_import PRIVATE
+        ${ASSIMP_STATIC_LIBRARIES} ${SPDLOG_STATIC_LIBRARIES}
+        ${FMT_STATIC_LIBRARIES} ZLIB::ZLIB ${THREAD_LIBRARY})
+else()
+    target_link_libraries(test_model_import PRIVATE
+        ${ASSIMP_LIBRARIES} ${SPDLOG_LIBRARIES} ${FMT_LIBRARIES}
+        ZLIB::ZLIB ${THREAD_LIBRARY})
+endif()
+
+add_test(NAME model_import COMMAND test_model_import)

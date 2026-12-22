@@ -124,7 +124,7 @@ The **`+`** in the name means exactly that: **improvements and extra features** 
 
 ## What's new in 1.0.0
 
-- **Custom model import** via Assimp (FBX, glTF, OBJ, etc.)
+- **Custom model import** via Assimp (OBJ, FBX, glTF, Collada, STL, .blend)
 - **Pivot‑point editing** by dragging in the 3D viewport
 - **Per‑part material alpha** (transparency)
 - **Dual‑highlight colors** for axes (positive/negative)
@@ -192,7 +192,7 @@ The goal of the `+` fork isn't "more lines of code" — it's closing gaps the or
 
 ### Rendering & customization
 
-- **Custom model import via Assimp.** You're no longer limited to the built-in controller library — import your own mesh (glTF, FBX, and anything else Assimp reads) and map its parts to buttons/axes through an import-preview/assignment workflow.
+- **Custom model import via Assimp.** You're no longer limited to the built-in controller library — import your own mesh (OBJ, FBX, glTF, Collada, STL or .blend) and map its parts to buttons/axes through an import-preview/assignment workflow.
 - **Pivot-point editing.** Reposition individual mesh pieces by dragging their pivot directly in the 3D viewport, instead of only editing raw offsets in a settings panel.
 - **Per-part material alpha (transparency).**
 - **Mouse orbit & zoom** for the camera, plus a dedicated **freelook** mode independent from the input-driven camera, with adjustable move/turn/mouse sensitivity.
