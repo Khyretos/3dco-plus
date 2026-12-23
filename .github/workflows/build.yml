@@ -61,7 +61,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}/dist:/dist" 3dco-appimage-builder:latest
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3dco-linux-appimage
           path: dist/linux/*.AppImage
@@ -116,7 +116,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}/dist:/dist" 3dco-windows-builder:latest
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3dco-windows
           path: dist/windows/3dco+.exe
@@ -134,7 +134,7 @@ jobs:
       # that's a degraded-but-fine build, not something this workflow
       # should fail over.
       - name: Upload debug symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3dco-windows-debug-symbols
           path: dist/windows/3dco+.debug
@@ -198,7 +198,7 @@ jobs:
           zip -r "3dco+-macos.zip" "3dco+.app"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3dco-macos
           path: dist/macos/3dco+-macos.zip
@@ -221,7 +221,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           # `pattern` takes a single glob, not a list of names - this matches
