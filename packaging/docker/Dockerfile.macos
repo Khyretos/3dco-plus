@@ -92,9 +92,9 @@ ARG LIBUSB_VERSION=1.0.27
 # renovate: datasource=github-releases depName=libsdl-org/SDL extractVersion=^release-(?<version>.+)$
 ARG SDL_VERSION=3.4.22
 # renovate: datasource=github-releases depName=fmtlib/fmt
-ARG FMT_VERSION=10.2.1
+ARG FMT_VERSION=12.2.1
 # renovate: datasource=github-releases depName=gabime/spdlog extractVersion=^v(?<version>.+)$
-ARG SPDLOG_VERSION=1.14.1
+ARG SPDLOG_VERSION=1.17.0
 # renovate: datasource=github-releases depName=nlohmann/json extractVersion=^v(?<version>.+)$
 ARG JSON_VERSION=3.12.0
 # renovate: datasource=github-releases depName=assimp/assimp extractVersion=^v(?<version>.+)$

@@ -29,11 +29,11 @@ ARG SDL_VERSION=3.4.22
 # renovate: datasource=github-releases depName=glfw/glfw
 ARG GLFW_VERSION=3.5.1
 # renovate: datasource=github-releases depName=gabime/spdlog extractVersion=^v(?<version>.+)$
-ARG SPDLOG_VERSION=1.14.1
+ARG SPDLOG_VERSION=1.17.0
 # renovate: datasource=github-releases depName=assimp/assimp extractVersion=^v(?<version>.+)$
 ARG ASSIMP_VERSION=6.0.6
 # renovate: datasource=github-releases depName=fmtlib/fmt
-ARG FMT_VERSION=10.2.1
+ARG FMT_VERSION=12.2.1
 # renovate: datasource=github-releases depName=nlohmann/json extractVersion=^v(?<version>.+)$
 ARG JSON_VERSION=3.12.0
 # renovate: datasource=github-tags depName=freetype/freetype versioning=regex:^VER-(?<major>\d+)-(?<minor>\d+)-(?<patch>\d+)$
