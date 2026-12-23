@@ -39,7 +39,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build appimage builder image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         env:
           # v6+ auto-uploads a "build record" artifact, which breaks
           # actions/download-artifact in the release job (see
@@ -98,7 +98,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build windows builder image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         env:
           DOCKER_BUILD_SUMMARY: false
         with:
@@ -171,7 +171,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build macos builder image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         env:
           DOCKER_BUILD_SUMMARY: false
         with:
