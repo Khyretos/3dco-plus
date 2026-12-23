@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>khyretos/renovate",
+    "customManagers:dockerfileVersions"
+  ],
+  "description": "The libraries that packaging/docker downloads and compiles are pinned as ARG *_VERSION with a '# renovate:' comment above them. CI only builds Linux: build Windows and macOS (Build workflow) before a release.",
+  "packageRules": [
+    {
+      "description": "One PR for all small library updates, so the three Dockerfiles stay on the same versions and CI rebuilds everything once.",
+      "matchFileNames": ["packaging/docker/**"],
+      "matchDatasources": ["github-releases", "github-tags"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "build libraries non-major"
+    },
+    {
+      "description": "spdlog is compiled against our fmt, and each spdlog release only supports certain fmt versions: move them together.",
+      "matchPackageNames": ["fmtlib/fmt", "gabime/spdlog"],
+      "groupName": "fmt and spdlog",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "The AppImage is built on an old Ubuntu on purpose, so it also starts on older Linux systems. The macOS image needs its clang version. Both move by hand.",
+      "matchPackageNames": ["ubuntu"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "A new osxcross brings a new macOS SDK, whose compiler names (darwin25.1) are written out in Dockerfile.macos. By hand.",
+      "matchPackageNames": ["crazymax/osxcross"],
+      "enabled": false
+    }
+  ]
+}

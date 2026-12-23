@@ -16,10 +16,24 @@ ARG MXE_SYSROOT=/usr/src/mxe/usr/x86_64-w64-mingw32.static
 RUN cd /usr/src/mxe && \
     make fmt spdlog zlib -j$(nproc) MXE_TARGETS='x86_64-w64-mingw32.static'
 
-# Build GLFW 3.5.1 statically (instead of using MXE's outdated glfw3)
-RUN wget -q https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip && \
-    unzip glfw-3.5.1.zip && \
-    cd glfw-3.5.1 && \
+# Library versions. Renovate (the update bot) reads the comment above each one
+# and opens a pull request for a new release. Keep the three Dockerfiles in
+# this folder on the same versions.
+# renovate: datasource=github-releases depName=glfw/glfw
+ARG GLFW_VERSION=3.5.1
+# renovate: datasource=github-releases depName=libsdl-org/SDL extractVersion=^release-(?<version>.+)$
+ARG SDL_VERSION=3.4.22
+# renovate: datasource=github-releases depName=nlohmann/json extractVersion=^v(?<version>.+)$
+ARG JSON_VERSION=3.12.0
+# renovate: datasource=github-releases depName=assimp/assimp extractVersion=^v(?<version>.+)$
+ARG ASSIMP_VERSION=6.0.6
+# renovate: datasource=github-tags depName=freetype/freetype versioning=regex:^VER-(?<major>\d+)-(?<minor>\d+)-(?<patch>\d+)$
+ARG FREETYPE_VERSION=VER-2-15-0
+
+# Build GLFW statically (instead of using MXE's outdated glfw3)
+RUN wget -q https://github.com/glfw/glfw/releases/download/${GLFW_VERSION}/glfw-${GLFW_VERSION}.zip && \
+    unzip glfw-${GLFW_VERSION}.zip && \
+    cd glfw-${GLFW_VERSION} && \
     mkdir build && cd build && \
     cmake .. \
     -DCMAKE_INSTALL_PREFIX=${MXE_SYSROOT} \
@@ -30,7 +44,7 @@ RUN wget -q https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip 
     -DGLFW_BUILD_DOCS=OFF && \
     make -j$(nproc) && \
     make install && \
-    cd ../.. && rm -rf glfw-3.5.1*
+    cd ../.. && rm -rf glfw-${GLFW_VERSION}*
 
 # Build SDL3 statically from source. The dockcross base image already has
 # CC/CXX/AR/RANLIB/etc pointed at the MXE x86_64-w64-mingw32.static
@@ -39,9 +53,9 @@ RUN wget -q https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip 
 # below. This installs SDL3's headers, static lib, and sdl3.pc into the
 # MXE sysroot so CMakeLists.txt's `pkg_check_modules(SDL3 REQUIRED sdl3)`
 # can find it.
-RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-3.4.14.tar.gz && \
-    tar xzf SDL3-3.4.14.tar.gz && \
-    cd SDL3-3.4.14 && \
+RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL3-${SDL_VERSION}.tar.gz && \
+    tar xzf SDL3-${SDL_VERSION}.tar.gz && \
+    cd SDL3-${SDL_VERSION} && \
     mkdir build && cd build && \
     cmake .. \
     -DCMAKE_INSTALL_PREFIX=${MXE_SYSROOT} \
@@ -54,20 +68,26 @@ RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/S
     -DSDL_HIDAPI_JOYSTICK=ON \
     && make -j$(nproc) && \
     make install && \
-    cd ../../.. && rm -rf SDL3-3.4.14*
+    cd ../../.. && rm -rf SDL3-${SDL_VERSION}*
 
 # nlohmann_json header-only
 RUN mkdir -p ${MXE_SYSROOT}/include/nlohmann && \
-    wget -q https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
+    wget -q https://github.com/nlohmann/json/releases/download/v${JSON_VERSION}/json.hpp \
     -O ${MXE_SYSROOT}/include/nlohmann/json.hpp && \
     mkdir -p ${MXE_SYSROOT}/lib/pkgconfig && \
-    printf 'prefix=%s\nincludedir=${prefix}/include\n\nName: nlohmann_json\nDescription: JSON for Modern C++\nVersion: 3.11.3\nCflags: -I${includedir}\n' "${MXE_SYSROOT}" \
+    printf 'prefix=%s\nincludedir=${prefix}/include\n\nName: nlohmann_json\nDescription: JSON for Modern C++\nVersion: %s\nCflags: -I${includedir}\n' "${MXE_SYSROOT}" "${JSON_VERSION}" \
     > ${MXE_SYSROOT}/lib/pkgconfig/nlohmann_json.pc
 
 # Build Assimp
-RUN wget -q https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz && \
-    tar xzf v5.4.3.tar.gz && \
-    cd assimp-5.4.3 && \
+# Only the importers the app's import dialogs offer (obj, fbx, gltf/glb, dae,
+# stl, blend) are built, and no exporters. Most of assimp's known security
+# holes sit in the other file types, and assimp picks an importer by looking
+# inside the file, not only at its extension. Offering a new file type in
+# settings_window.cpp means switching its importer on here too, in all three
+# Dockerfiles; tests/test_model_import.cpp checks the list.
+RUN wget -q https://github.com/assimp/assimp/archive/refs/tags/v${ASSIMP_VERSION}.tar.gz && \
+    tar xzf v${ASSIMP_VERSION}.tar.gz && \
+    cd assimp-${ASSIMP_VERSION} && \
     mkdir build && cd build && \
     cmake .. \
     -DCMAKE_INSTALL_PREFIX=${MXE_SYSROOT} \
@@ -75,17 +95,24 @@ RUN wget -q https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz && 
     -DASSIMP_BUILD_TESTS=OFF \
     -DASSIMP_BUILD_SAMPLES=OFF \
     -DASSIMP_BUILD_ASSIMP_TOOLS=OFF \
-    -DASSIMP_BUILD_BLENDER_IMPORTER=OFF \
+    -DASSIMP_NO_EXPORT=ON \
+    -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \
+    -DASSIMP_BUILD_OBJ_IMPORTER=ON \
+    -DASSIMP_BUILD_FBX_IMPORTER=ON \
+    -DASSIMP_BUILD_GLTF_IMPORTER=ON \
+    -DASSIMP_BUILD_COLLADA_IMPORTER=ON \
+    -DASSIMP_BUILD_STL_IMPORTER=ON \
+    -DASSIMP_BUILD_BLEND_IMPORTER=ON \
     -DASSIMP_WARNINGS_AS_ERRORS=OFF && \
     make -j$(nproc) && \
     make install && \
-    cd ../.. && rm -rf assimp-5.4.3*
+    cd ../.. && rm -rf assimp-${ASSIMP_VERSION}*
 
 # Build FreeType statically - ImGui's font loader (smooth text and color
 # emoji, see src/app_fonts.cpp). Its optional zlib/bzip2/PNG/Brotli/
 # HarfBuzz support is left out: the bundled fonts need none of it, and it
 # keeps the static link free of extra dependencies.
-RUN git clone --depth 1 --branch VER-2-13-3 https://github.com/freetype/freetype.git && \
+RUN git clone --depth 1 --branch ${FREETYPE_VERSION} https://github.com/freetype/freetype.git && \
     cd freetype && \
     mkdir build && cd build && \
     cmake .. \

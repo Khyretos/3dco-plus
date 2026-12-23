@@ -6,7 +6,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake git wget pkg-config ca-certificates \
     unzip \
-    nlohmann-json3-dev \
     libgl1-mesa-dev libglu1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
     libdrm-dev libgbm-dev \
     libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev \
@@ -22,10 +21,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libusb-1.0-0-dev \
     && apt-get clean
 
+# Library versions. Renovate (the update bot) reads the comment above each one
+# and opens a pull request for a new release. Keep the three Dockerfiles in
+# this folder on the same versions.
+# renovate: datasource=github-releases depName=libsdl-org/SDL extractVersion=^release-(?<version>.+)$
+ARG SDL_VERSION=3.4.22
+# renovate: datasource=github-releases depName=glfw/glfw
+ARG GLFW_VERSION=3.5.1
+# renovate: datasource=github-releases depName=gabime/spdlog extractVersion=^v(?<version>.+)$
+ARG SPDLOG_VERSION=1.14.1
+# renovate: datasource=github-releases depName=assimp/assimp extractVersion=^v(?<version>.+)$
+ARG ASSIMP_VERSION=6.0.6
+# renovate: datasource=github-releases depName=fmtlib/fmt
+ARG FMT_VERSION=10.2.1
+# renovate: datasource=github-releases depName=nlohmann/json extractVersion=^v(?<version>.+)$
+ARG JSON_VERSION=3.12.0
+# renovate: datasource=github-tags depName=freetype/freetype versioning=regex:^VER-(?<major>\d+)-(?<minor>\d+)-(?<patch>\d+)$
+ARG FREETYPE_VERSION=VER-2-15-0
+
 # Build SDL3 statically
-RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-3.4.14.tar.gz && \
-    tar xzf SDL3-3.4.14.tar.gz && \
-    cd SDL3-3.4.14 && \
+RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL3-${SDL_VERSION}.tar.gz && \
+    tar xzf SDL3-${SDL_VERSION}.tar.gz && \
+    cd SDL3-${SDL_VERSION} && \
     cmake -B build -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF \
     -DSDL_STATIC=ON \
@@ -35,7 +52,7 @@ RUN wget -q https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/S
     -DSDL_HIDAPI_LIBUSB=ON \
     && cmake --build build -j$(nproc) && \
     cmake --install build --prefix /usr && \
-    cd .. && rm -rf SDL3-3.4.14*
+    cd .. && rm -rf SDL3-${SDL_VERSION}*
 
 RUN find /usr -name 'libSDL3*' -exec echo "Found: {}" \; && \
     SDLLIB=$(find /usr -name 'libSDL3.a' | head -n1) && \
@@ -44,16 +61,16 @@ RUN find /usr -name 'libSDL3*' -exec echo "Found: {}" \; && \
     echo "HIDAPI DEVICE DRIVERS FOUND" || echo "NO HIDAPI DEVICE DRIVERS FOUND"
 
 # Build GLFW statically
-RUN wget -q https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip && \
-    unzip glfw-3.5.1.zip && \
-    cd glfw-3.5.1 && \
+RUN wget -q https://github.com/glfw/glfw/releases/download/${GLFW_VERSION}/glfw-${GLFW_VERSION}.zip && \
+    unzip glfw-${GLFW_VERSION}.zip && \
+    cd glfw-${GLFW_VERSION} && \
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGLFW_BUILD_EXAMPLES=OFF -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF && \
     cmake --build build -j$(nproc) && \
     cmake --install build --prefix /usr && \
-    cd .. && rm -rf glfw-3.5.1*
+    cd .. && rm -rf glfw-${GLFW_VERSION}*
 
 # Build spdlog statically
-RUN git clone --depth 1 --branch v1.14.1 https://github.com/gabime/spdlog.git && \
+RUN git clone --depth 1 --branch v${SPDLOG_VERSION} https://github.com/gabime/spdlog.git && \
     cd spdlog && \
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DSPDLOG_BUILD_SHARED=OFF -DSPDLOG_FMT_EXTERNAL=OFF && \
     cmake --build build -j$(nproc) && \
@@ -61,15 +78,39 @@ RUN git clone --depth 1 --branch v1.14.1 https://github.com/gabime/spdlog.git &&
     cd .. && rm -rf spdlog
 
 
-RUN git clone --depth 1 --branch v5.4.3 https://github.com/assimp/assimp.git && \
+# nlohmann/json (header-only). Ubuntu's own package is years older than what
+# the Windows and macOS builds use, so take the same release here.
+RUN mkdir -p /usr/include/nlohmann /usr/share/pkgconfig && \
+    wget -q https://github.com/nlohmann/json/releases/download/v${JSON_VERSION}/json.hpp \
+    -O /usr/include/nlohmann/json.hpp && \
+    printf 'Name: nlohmann_json\nDescription: JSON for Modern C++\nVersion: %s\nCflags: -I/usr/include\n' "${JSON_VERSION}" \
+    > /usr/share/pkgconfig/nlohmann_json.pc
+
+# Build Assimp
+# Only the importers the app's import dialogs offer (obj, fbx, gltf/glb, dae,
+# stl, blend) are built, and no exporters. Most of assimp's known security
+# holes sit in the other file types, and assimp picks an importer by looking
+# inside the file, not only at its extension. Offering a new file type in
+# settings_window.cpp means switching its importer on here too, in all three
+# Dockerfiles; tests/test_model_import.cpp checks the list.
+RUN git clone --depth 1 --branch v${ASSIMP_VERSION} https://github.com/assimp/assimp.git && \
     cd assimp && \
-    cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_SAMPLES=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF && \
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_SAMPLES=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF \
+    -DASSIMP_NO_EXPORT=ON \
+    -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \
+    -DASSIMP_BUILD_OBJ_IMPORTER=ON \
+    -DASSIMP_BUILD_FBX_IMPORTER=ON \
+    -DASSIMP_BUILD_GLTF_IMPORTER=ON \
+    -DASSIMP_BUILD_COLLADA_IMPORTER=ON \
+    -DASSIMP_BUILD_STL_IMPORTER=ON \
+    -DASSIMP_BUILD_BLEND_IMPORTER=ON \
+    && \
     cmake --build build -j$(nproc) && \
     cmake --install build --prefix /usr && \
     cd .. && rm -rf assimp
 
 # Build fmt statically (needed by spdlog)
-RUN git clone --depth 1 --branch 10.2.1 https://github.com/fmtlib/fmt.git && \
+RUN git clone --depth 1 --branch ${FMT_VERSION} https://github.com/fmtlib/fmt.git && \
     cd fmt && \
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DFMT_TEST=OFF && \
     cmake --build build -j$(nproc) && \
@@ -83,7 +124,7 @@ RUN git clone --depth 1 --branch 10.2.1 https://github.com/fmtlib/fmt.git && \
 # set at configure time: FreeType writes it into freetype2.pc then, and
 # `cmake --install --prefix` alone would leave that pointing at
 # /usr/local.
-RUN git clone --depth 1 --branch VER-2-13-3 https://github.com/freetype/freetype.git && \
+RUN git clone --depth 1 --branch ${FREETYPE_VERSION} https://github.com/freetype/freetype.git && \
     cd freetype && \
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr \
