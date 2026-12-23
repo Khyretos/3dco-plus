@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Full history + tags, so `git describe` below can name the version.
           fetch-depth: 0
@@ -82,7 +82,7 @@ jobs:
           swap-storage: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Full history + tags, so `git describe` below can name the version.
           fetch-depth: 0
@@ -155,7 +155,7 @@ jobs:
           swap-storage: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Full history + tags, so `git describe` below can name the version.
           fetch-depth: 0
@@ -218,7 +218,7 @@ jobs:
       # Must run before the artifact download: checkout cleans the
       # workspace.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
