@@ -88,7 +88,7 @@ ARG ZLIB_VERSION=1.4
 # renovate: datasource=github-releases depName=glfw/glfw
 ARG GLFW_VERSION=3.5.1
 # renovate: datasource=github-releases depName=libusb/libusb extractVersion=^v(?<version>.+)$
-ARG LIBUSB_VERSION=1.0.27
+ARG LIBUSB_VERSION=1.0.30
 # renovate: datasource=github-releases depName=libsdl-org/SDL extractVersion=^release-(?<version>.+)$
 ARG SDL_VERSION=3.4.22
 # renovate: datasource=github-releases depName=fmtlib/fmt
