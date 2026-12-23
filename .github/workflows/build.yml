@@ -36,7 +36,7 @@ jobs:
         run: echo "APP_VERSION=$(git describe --tags --match 'v[0-9]*' 2>/dev/null || echo 0.0.0-dev)" >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build appimage builder image
         uses: docker/build-push-action@v7
@@ -95,7 +95,7 @@ jobs:
         run: echo "APP_VERSION=$(git describe --tags --match 'v[0-9]*' 2>/dev/null || echo 0.0.0-dev)" >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build windows builder image
         uses: docker/build-push-action@v7
@@ -168,7 +168,7 @@ jobs:
         run: echo "APP_VERSION=$(git describe --tags --match 'v[0-9]*' 2>/dev/null || echo 0.0.0-dev)" >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build macos builder image
         uses: docker/build-push-action@v7
