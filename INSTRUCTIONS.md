@@ -2,42 +2,50 @@
 
 ## Table of Contents
 
-1. [What's New in 1.5.0](#whats-new-in-150)
-2. [What's New in 1.4.1](#whats-new-in-141)
-3. [What's New in 1.4.0](#whats-new-in-140)
-4. [What's New in 1.3.3](#whats-new-in-133)
-5. [What's New in 1.3.2](#whats-new-in-132)
-6. [What's New in 1.3.1](#whats-new-in-131)
-7. [What's New in 1.3.0](#whats-new-in-130)
-8. [What's New in 1.2.0](#whats-new-in-120)
-9. [What's New in 1.1.1](#whats-new-in-111)
-10. [What's New in 1.1.0](#whats-new-in-110)
-11. [First Launch](#first-launch)
-12. [Opening a Controller Window](#opening-a-controller-window)
-13. [Mapping Inputs](#mapping-inputs)
-14. [Additional Bindings](#additional-bindings)
-15. [Gyro Support](#gyro-support)
-16. [Touchpads](#touchpads)
-17. [Highlighting & Press Feedback](#highlighting--press-feedback)
-18. [Smooth Travel Animation](#smooth-travel-animation)
-19. [Importing a Custom Model](#importing-a-custom-model)
-20. [Textures & UV Mapping](#textures--uv-mapping)
-21. [Materials](#materials)
-22. [Lighting](#lighting)
-23. [Window & Camera Settings](#window--camera-settings)
-24. [Network Functionality](#network-functionality)
-25. [Shader Effects](#shader-effects)
-26. [Input History](#input-history)
-27. [The Log Window](#the-log-window)
-28. [Taskbar/Tray Icon & Debug Mode](#taskbartray-icon--debug-mode)
-29. [Theme](#theme)
-30. [Updates & Bundled Models](#updates--bundled-models)
-31. [Data Directory & Backups](#data-directory--backups)
-32. [Troubleshooting](#troubleshooting)
+1. [What's New in 1.5.1](#whats-new-in-151)
+2. [What's New in 1.5.0](#whats-new-in-150)
+3. [What's New in 1.4.1](#whats-new-in-141)
+4. [What's New in 1.4.0](#whats-new-in-140)
+5. [What's New in 1.3.3](#whats-new-in-133)
+6. [What's New in 1.3.2](#whats-new-in-132)
+7. [What's New in 1.3.1](#whats-new-in-131)
+8. [What's New in 1.3.0](#whats-new-in-130)
+9. [What's New in 1.2.0](#whats-new-in-120)
+10. [What's New in 1.1.1](#whats-new-in-111)
+11. [What's New in 1.1.0](#whats-new-in-110)
+12. [First Launch](#first-launch)
+13. [Opening a Controller Window](#opening-a-controller-window)
+14. [Mapping Inputs](#mapping-inputs)
+15. [Additional Bindings](#additional-bindings)
+16. [Gyro Support](#gyro-support)
+17. [Touchpads](#touchpads)
+18. [Highlighting & Press Feedback](#highlighting--press-feedback)
+19. [Smooth Travel Animation](#smooth-travel-animation)
+20. [Importing a Custom Model](#importing-a-custom-model)
+21. [Textures & UV Mapping](#textures--uv-mapping)
+22. [Materials](#materials)
+23. [Lighting](#lighting)
+24. [Window & Camera Settings](#window--camera-settings)
+25. [Network Functionality](#network-functionality)
+26. [Shader Effects](#shader-effects)
+27. [Input History](#input-history)
+28. [The Log Window](#the-log-window)
+29. [Taskbar/Tray Icon & Debug Mode](#taskbartray-icon--debug-mode)
+30. [Theme](#theme)
+31. [Updates & Bundled Models](#updates--bundled-models)
+32. [Data Directory & Backups](#data-directory--backups)
+33. [Troubleshooting](#troubleshooting)
 
 ---
 
 ![Demo](images/demo.webp)
+
+## What's New in 1.5.1
+
+- Newer libraries inside, which close many known security problems. Nothing changes in how you use the app.
+- Fixed: [The Log Window](#the-log-window) showed "SDL_Init failed" on every start, although nothing was wrong.
+
+---
 
 ## What's New in 1.5.0
 

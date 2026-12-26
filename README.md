@@ -20,6 +20,11 @@ This is a **fork, not a replacement**. It exists as an homage to the original to
 
 The **`+`** in the name means exactly that: **improvements and extra features** layered on top of the original — more controllers, more rendering features, more input paths, more build tooling — while keeping the same "point it at your input device and it just works" spirit. It's also a personal passion project: a way for me to see what I'm actually capable of building and maintaining with AI as a collaborator rather than a crutch.
 
+## What's new in 1.5.1
+
+- **Newer libraries** for controllers, model loading and text. They close many known security problems; the app looks and works the same.
+- Fixed: the log said "SDL_Init failed" on every start, although nothing was wrong.
+
 ## What's new in 1.5.0
 
 - **Glow effect** (optional, off by default): pressed and highlighted parts glow in their highlight colour, Emissive textures glow in their own colours. Settings > Controller > Glow Effect.
@@ -144,6 +149,8 @@ The **`+`** in the name means exactly that: **improvements and extra features** 
 
 - [What stayed the same](#what-stayed-the-same)
 - [What's new in the `+`](#whats-new-in-the-)
+- [What's new in 1.5.1](#whats-new-in-151)
+- [What's new in 1.5.0](#whats-new-in-150)
 - [What's new in 1.4.1](#whats-new-in-141)
 - [What's new in 1.4.0](#whats-new-in-140)
 - [What's new in 1.3.3](#whats-new-in-133)
