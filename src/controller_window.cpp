@@ -3649,7 +3649,7 @@ void controller_window_input() {
             }
           } else if (w.gyro_sensor) {
             float sensor_data[3];
-            if (SDL_GetSensorData(w.gyro_sensor, sensor_data, 3) == 0) {
+            if (SDL_GetSensorData(w.gyro_sensor, sensor_data, 3)) {
               w.gyro_data[0] = sensor_data[0];
               w.gyro_data[1] = sensor_data[1];
               w.gyro_data[2] = sensor_data[2];

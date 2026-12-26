@@ -132,23 +132,23 @@ void InitializeProgram() {
 
   // ---- 4. Init SDL ----
   Uint32 init_flags = SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR;
-  if (SDL_Init(init_flags) != 0) {
+  if (!SDL_Init(init_flags)) {
     spdlog::critical("SDL_Init failed with flags 0x{:x}: {}", init_flags,
                      SDL_GetError());
 
     // Try individual subsystems to see which one fails
     spdlog::info("Attempting to init each subsystem separately...");
-    if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) != 0) {
+    if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) {
       spdlog::critical("SDL_INIT_JOYSTICK failed: {}", SDL_GetError());
     } else {
       spdlog::info("SDL_INIT_JOYSTICK succeeded.");
     }
-    if (SDL_InitSubSystem(SDL_INIT_GAMEPAD) != 0) {
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
       spdlog::critical("SDL_INIT_GAMEPAD failed: {}", SDL_GetError());
     } else {
       spdlog::info("SDL_INIT_GAMEPAD succeeded.");
     }
-    if (SDL_InitSubSystem(SDL_INIT_SENSOR) != 0) {
+    if (!SDL_InitSubSystem(SDL_INIT_SENSOR)) {
       spdlog::critical("SDL_INIT_SENSOR failed: {}", SDL_GetError());
     } else {
       spdlog::info("SDL_INIT_SENSOR succeeded.");
